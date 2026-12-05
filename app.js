@@ -487,6 +487,7 @@ async function loadTile({ e, k, id, i, z, x, y }) {
   const S = SOURCES[id];
   try {
     let blob = (await dbGet('tiles', k))?.blob;
+    if (!blob && S.local) { e.st = 'none'; return; }
     if (!blob && navigator.onLine) {
       const url = tileUrl(S, i, z, x, y);
       if (!S.noCors) {
@@ -515,19 +516,24 @@ async function renderList() {
   for (const m of maps) {
     const el = document.createElement('div'); el.className = 'card';
     let here = '';
-    if (m.geo && lastFix) {
+    if (m.geo && lastFix && m.kind !== 'tiles') {
       try { const g = buildGeo(m.geo); const p = g.wgsToPage(lastFix.lon, lastFix.lat); if (g.neat.length >= 3 && pointInPoly(p, g.neat)) here = '<span class="badge here">Vous êtes ici</span>'; } catch {}
     }
     el.innerHTML = `<img alt="" src="${m.thumb || ''}"><div class="meta"><div class="name"></div>
-      <div class="sub">${(m.size / 1048576).toFixed(1).replace('.', ',')} Mo · ${new Date(m.added).toLocaleDateString('fr-CA')}</div>
+      <div class="sub">${(m.size / 1048576).toFixed(1).replace('.', ',')} Mo · ${new Date(m.added).toLocaleDateString('fr-CA')}${m.kind === 'tiles' ? ` · carte perso, zoom ${m.zmin}–${m.zmax}` : ''}</div>
       ${m.geo ? `<span class="badge ok">Géoréférencée · ${escapeHtml(m.geo.crs.name)}</span>` : '<span class="badge no">Non géoréférencée</span>'}${here}</div>
-      <button class="ib shr" aria-label="Partager">${icon('share')}</button><button class="ib del" aria-label="Supprimer">${icon('trash')}</button>`;
+      <button class="ib ren" aria-label="Renommer">${icon('edit')}</button><button class="ib shr" aria-label="Partager">${icon('share')}</button><button class="ib del" aria-label="Supprimer">${icon('trash')}</button>`;
     el.querySelector('.name').textContent = m.name;
-    el.addEventListener('click', (e) => { if (!e.target.closest('.ib')) openMap(m.id); });
-    el.querySelector('.shr').addEventListener('click', async () => { const f = await dbGet('files', m.id); shareBlob(m.name.replace(/[^\p{L}\p{N} ._-]/gu, '_') + '.pdf', new Blob([f.data], { type: 'application/pdf' })); });
+    el.addEventListener('click', (e) => { if (!e.target.closest('.ib')) (m.kind === 'tiles' ? openTileMap(m) : openMap(m.id)); });
+    el.querySelector('.ren').addEventListener('click', async () => {
+      const r = await form({ title: 'Renommer la carte', fields: [{ id: 'name', label: 'Nom', value: m.name }] });
+      if (!r || !r.values.name.trim()) return;
+      m.name = r.values.name.trim(); await dbPut('maps', m); if (m.kind === 'tiles') registerCustomSource(m); renderList();
+    });
+    el.querySelector('.shr').addEventListener('click', async () => { if (m.kind === 'tiles') return exportTileMapPdf(m); const f = await dbGet('files', m.id); shareBlob(m.name.replace(/[^\p{L}\p{N} ._-]/gu, '_') + '.pdf', new Blob([f.data], { type: 'application/pdf' })); });
     el.querySelector('.del').addEventListener('click', async () => {
       if (!(await confirmBox(`Supprimer « ${m.name} » ?`))) return;
-      await dbDel('maps', m.id); await dbDel('files', m.id); renderList();
+      await dbDel('maps', m.id); await dbDel('files', m.id); if (m.kind === 'tiles') await dbDelPrefix('tiles', 'cm_' + m.id + ':'); renderList();
     });
     list.appendChild(el);
   }
@@ -600,6 +606,13 @@ async function openMap(id) {
   busy(true, 'Ouverture…');
   try {
     const meta = await dbGet('maps', id); const f = await dbGet('files', id);
+    if (meta.custom && meta.size > 25 * 1048576) {
+      busy(false);
+      const r = await form({ title: 'Carte trop lourde', html: `<p>Cette ancienne carte perso (${Math.round(meta.size / 1048576)} Mo) dépasse ce qu'un téléphone peut afficher en PDF. Recrée-la depuis la Carte de base : les nouvelles cartes perso sont stockées en tuiles et s'ouvrent même au détail maximal.</p>`, buttons: [{ label: 'Supprimer cette carte', value: 'del', cls: 'danger', icon: 'trash' }, { label: 'Essayer quand même', value: 'try' }] });
+      if (r?.action === 'del') { await dbDel('maps', id); await dbDel('files', id); }
+      if (r?.action !== 'try') { renderList(); return; }
+      busy(true, 'Ouverture…');
+    }
     showMapView(meta.name, false);
     const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(f.data), ...PDF_OPTS }).promise;
     const page = await pdf.getPage(meta.page || 1);
@@ -656,7 +669,7 @@ function closeMap() {
   renderList();
 }
 function saveBaseView() {
-  if (frame?.type !== 'base') return;
+  if (frame?.type !== 'base' || frame.baseOverride) return;
   const [cx, cy] = centerPt(); const [lon, lat] = s2w(cx, cy);
   localStorage.setItem('gpt-baseview', JSON.stringify({ lon, lat, zoom: Math.log2(view.z) + 20, rot: view.rot }));
 }
@@ -863,7 +876,7 @@ function drawTiles() {
   const dpr = DPR(), under = $('underCanvas'), over = $('tileCanvas');
   for (const c of [under, over]) { const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height); }
   if (!geoOK()) { $('attrib').textContent = ''; return; }
-  const baseId = settings.base && SOURCES[settings.base] && (frame.type === 'base' || settings.underPdf) ? settings.base : null;
+  const baseId = frame.baseOverride || (settings.base && SOURCES[settings.base] && (frame.type === 'base' || settings.underPdf) ? settings.base : null);
   const ovs = settings.overlays.filter(id => SOURCES[id]);
   const attr = [];
   if (baseId || ovs.length) {
@@ -871,7 +884,7 @@ function drawTiles() {
     if (baseId) drawSource((frame.type === 'base' ? over : under).getContext('2d'), baseId, B, zi, dpr, attr);
     for (const id of ovs) drawSource(over.getContext('2d'), id, B, zi, dpr, attr);
   }
-  $('attrib').textContent = [...new Set(attr)].join(' · ');
+  $('attrib').textContent = [...new Set(attr.flatMap(a => String(a).split(' · ')))].join(' · ');
 }
 function drawSource(ctx, id, B, zi, dpr, attr) {
   const S = SOURCES[id]; let z = Math.round(zi);
@@ -911,6 +924,7 @@ async function loadData() {
   }
   for (const l of layers) for (const [k, v] of Object.entries(defStyle(l.color || '#db1a32'))) if (l[k] == null) l[k] = v;
   layers.sort((a, b) => a.created - b.created);
+  for (const m of await dbAll('maps')) if (m.kind === 'tiles') registerCustomSource(m);
   if (!layers.find(l => l.id === settings.activeLayer)) { settings.activeLayer = layers[0].id; saveSettings(); }
 }
 const layerOf = (f) => layers.find(l => l.id === f.layerId) || layers[0];
@@ -1741,7 +1755,8 @@ async function fillBases() {
   const isBase = frame?.type === 'base';
   const h = (t) => { const d = document.createElement('div'); d.className = 'h4'; d.textContent = t; el.appendChild(d); };
   h('Fond de carte');
-  if (!isBase) {
+  if (frame?.baseOverride) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Carte perso : son image sert de fond. Les superpositions et tes calques restent disponibles.'; el.appendChild(p); }
+  else if (!isBase) {
     const o = document.createElement('label'); o.className = 'opt';
     o.innerHTML = `<input type="checkbox" ${settings.underPdf ? 'checked' : ''}><div class="d">Afficher le fond sous la carte PDF<small>Utile autour du PDF ou avec un PDF transparent</small></div>`;
     o.querySelector('input').onchange = (e) => { settings.underPdf = e.target.checked; saveSettings(); applyView(); fillBases(); };
@@ -1754,7 +1769,7 @@ async function fillBases() {
     }
   }
   const groups = {};
-  for (const [id, S] of Object.entries(SOURCES)) if (S.kind === 'base') (groups[S.group] = groups[S.group] || []).push([id, S]);
+  for (const [id, S] of Object.entries(SOURCES)) if (S.kind === 'base' && !S.local) (groups[S.group] = groups[S.group] || []).push([id, S]);
   const mk = (type, name, checked, label, sub, onchange, disabled) => {
     const o = document.createElement('label'); o.className = 'opt';
     o.innerHTML = `<input type="${type}" name="${name}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}><div class="d"><span></span><small></small></div>`;
@@ -1764,7 +1779,7 @@ async function fillBases() {
   for (const [g, list] of Object.entries(groups)) {
     const t = document.createElement('div'); t.className = 'hint'; t.style.margin = '10px 0 2px'; t.textContent = g; el.appendChild(t);
     for (const [id, S] of list) mk('radio', 'base', settings.base === id, S.name, (S.dl ? 'Téléchargeable hors ligne' : 'En ligne seulement (tuiles consultées gardées en cache)') + (S.noCors ? ' · téléchargement bloqué par le serveur' : ''),
-      () => { settings.base = id; saveSettings(); applyView(); }, !isBase && !settings.underPdf);
+      () => { settings.base = id; saveSettings(); applyView(); }, (!isBase && !settings.underPdf) || !!frame?.baseOverride);
   }
   mk('radio', 'base', !settings.base, 'Aucun fond', '', () => { settings.base = null; saveSettings(); applyView(); }, !isBase && !settings.underPdf);
   h('Superpositions');
@@ -1956,34 +1971,44 @@ loadData().then(renderList);
 navigator.geolocation?.getCurrentPosition?.((p) => { lastFix = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }; renderList(); }, () => {}, { maximumAge: 600000, timeout: 20000 });
 window.__gpt = { identifyAt, view, get frame() { return frame; }, get feats() { return feats; }, get layers() { return layers; }, w2s: (a, b) => w2s(a, b), s2w: (a, b) => s2w(a, b), centerPt, applyView, zoomRotAt, toGeoJSON, toKML, toGPX, toCSV, parseVector, extractGeoref };
 
-// ============================================================ Création de cartes perso (GeoPDF) à partir des fonds
+// ============================================================ Cartes perso : pyramide de tuiles locale (+ export GeoPDF à la demande)
 const WKT_3857 = 'PROJCS["WGS 84 / Pseudo-Mercator",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Mercator_1SP"],PARAMETER["central_meridian",0],PARAMETER["scale_factor",1],PARAMETER["false_easting",0],PARAMETER["false_northing",0],UNIT["metre",1],AUTHORITY["EPSG","3857"]]';
 const mercPx = (lon, lat, z) => { const n = 256 * 2 ** z, s = Math.sin(Math.max(-85.05, Math.min(85.05, lat)) * D2R); return [((lon + 180) / 360) * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n]; };
 const pxLonLat = (x, y, z) => { const n = 256 * 2 ** z; return [(x / n) * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * R2D]; };
-const MAX_SIDE = 120000, MAX_PX = 900e6, BLOCK = 2048;
-function mapPixels(B, z) { const a = mercPx(B.w, B.n, z), b = mercPx(B.e, B.s, z); return [Math.ceil(b[0] - a[0]), Math.ceil(b[1] - a[1])]; }
+const CM_MAX_TILES = 60000;
+const dbDelPrefix = (st, prefix) => tx(st, 'readwrite', s => s.delete(IDBKeyRange.bound(prefix, prefix + '￿')));
+
+function registerCustomSource(m) {
+  SOURCES['cm_' + m.id] = { short: 'Carte perso', zc: '#37474f', name: m.name, kind: 'base', zmin: m.zmin, zmax: m.zmax, dl: false, local: true, urls: [''], attr: 'Carte perso · ' + (m.attr || '') };
+}
+function cmTiles(B, poly, z) {
+  const r = tileRange(B, z), n = 2 ** z, out = [];
+  for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++)
+    if (!poly || rectHitsPoly({ w: tLon(x, n), e: tLon(x + 1, n), n: tLat(y, n), s: tLat(y + 1, n) }, poly)) out.push([x, y]);
+  return out;
+}
 
 async function createMapDialog({ bounds, poly }) {
   if (frame?.type !== 'base') return toast('Ouvre la Carte de base pour créer une carte');
   const B = poly ? { w: Math.min(...poly.map(p => p[0])), e: Math.max(...poly.map(p => p[0])), s: Math.min(...poly.map(p => p[1])), n: Math.max(...poly.map(p => p[1])) } : bounds;
   const okSrc = Object.entries(SOURCES).filter(([, S]) => S.dl && !S.noCors);
   const baseDef = SOURCES[settings.base]?.dl ? settings.base : 'bdtq';
+  const lat = (B.s + B.n) / 2;
   const zOpts = [];
-  const natMax = Math.max(...okSrc.map(([, S]) => S.zmax));
-  for (let z = natMax; z >= 8; z--) {
-    const [w, h] = mapPixels(B, z); if (w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_PX) continue;
-    const [lon, lat] = [(B.w + B.e) / 2, (B.s + B.n) / 2];
+  const natMax = Math.max(...okSrc.filter(([, S]) => S.kind === 'base').map(([, S]) => S.zmax));
+  for (let z = natMax; z >= 10; z--) {
+    const n = cmTiles(B, poly, z).length, tot = Math.round(n * 1.34);
+    if (tot > CM_MAX_TILES) continue;
     const res = 156543.034 * Math.cos(lat * D2R) / 2 ** z;
-    const mb = w * h * 0.22 / 1048576;
-    zOpts.push([String(z), `${z === natMax ? 'Détail maximal · ' : ''}${res < 1 ? res.toFixed(2).replace('.', ',') : res.toFixed(1).replace('.', ',')} m/pixel · ${w} × ${h} px · ≈ ${mb < 1 ? '< 1' : Math.round(mb)} Mo${mb > 150 ? ' (lourd, peut être lent)' : ''}`]);
+    zOpts.push([String(z), `${z === natMax ? 'Détail maximal · ' : ''}${res < 1 ? res.toFixed(2).replace('.', ',') : res.toFixed(1).replace('.', ',')} m/pixel · ${tot.toLocaleString('fr-CA')} tuiles · ≈ ${Math.max(1, Math.round(tot * 0.03))} Mo`]);
   }
-  if (!zOpts.length) return toast('Zone trop grande : dézoome moins ou trace un polygone plus petit', 4500);
-  const r = await form({ title: 'Créer une carte GeoPDF', html: '<p class="hint">La carte est enregistrée avec tes PDF, utilisable hors ligne, et partageable comme GeoPDF (EPSG:3857). Seules les sources dont la licence permet la copie sont proposées.</p>', fields: [
+  if (!zOpts.length) return toast('Zone trop grande : réduis-la ou trace un polygone plus petit', 4500);
+  const r = await form({ title: 'Créer une carte', html: '<p class="hint">La carte est stockée sur le téléphone en tuiles (rapide à ouvrir, même très détaillée) et utilisable hors ligne. Tu peux l\'exporter en GeoPDF depuis la liste des cartes. Seules les sources dont la licence permet la copie sont proposées.</p>', fields: [
     { id: 'name', label: 'Nom', value: 'Carte ' + new Date().toLocaleDateString('fr-CA') },
-    { id: 'base', label: 'Fond', type: 'select', value: baseDef, options: [...okSrc.filter(([, S]) => S.kind === 'base').map(([id, S]) => [id, S.name]), ['', 'Aucun (blanc)']] },
+    { id: 'base', label: 'Fond', type: 'select', value: baseDef, options: [...okSrc.filter(([, S]) => S.kind === 'base').map(([id, S]) => [id, `${S.name} (détail natif z${S.zmax})`]), ['', 'Aucun (blanc)']] },
     ...okSrc.filter(([, S]) => S.kind === 'overlay').map(([id, S]) => ({ id: 'ov_' + id, label: S.name, type: 'check', value: settings.overlays.includes(id) })),
     { id: 'feats', label: 'Inclure mes calques visibles', type: 'check', value: true },
-    { id: 'z', label: 'Résolution (au-delà du détail natif d\'une source, ses tuiles sont agrandies)', type: 'select', options: zOpts, value: zOpts[0][0] }],
+    { id: 'z', label: 'Détail (au-delà du détail natif du fond, l\'image est agrandie)', type: 'select', options: zOpts, value: zOpts[0][0] }],
     buttons: [{ label: 'Créer', value: 'ok', cls: 'pri', icon: 'check' }] });
   if (!r) return;
   const v = r.values;
@@ -1995,107 +2020,141 @@ async function tileBitmap(id, i, z, x, y) {
   const k = `${id}:${i}/${z}/${x}/${y}`;
   let blob = (await dbGet('tiles', k))?.blob;
   if (!blob) {
-    if (!navigator.onLine) return null;
+    if (!navigator.onLine || SOURCES[id].local) return null;
     const r = await fetch(tileUrl(SOURCES[id], i, z, x, y), { mode: 'cors' });
     if (!r.ok) return null; blob = await r.blob();
     if (settings.cache) dbPut('tiles', { k, blob, t: Date.now() }).catch(() => {});
   }
   return createImageBitmap(blob);
 }
-async function buildCustomMap({ name, B, poly, z, srcs, withFeats }) {
-  busy(true, 'Préparation…');
-  const o = mercPx(B.w, B.n, z), [W, H] = mapPixels(B, z);
-  const dpi = Math.max(150, Math.ceil((Math.max(W, H) * 72) / 14000));
-  const doc = await PDFDocument.create();
-  const iw = (W * 72) / dpi, ih = (H * 72) / dpi, band = 44, mg = 18;
-  const pw = Math.max(iw + 2 * mg, 300), ph = ih + band + 2 * mg;
-  const page = doc.addPage([pw, ph]);
-  const ix = (pw - iw) / 2, iy = mg + band;
-  const tk = 220 / Math.max(W, H), th = document.createElement('canvas'); th.width = Math.max(1, Math.round(W * tk)); th.height = Math.max(1, Math.round(H * tk));
-  const thx = th.getContext('2d');
-  const bmCache = new Map();
-  const getBm = async (id, i, zt, x, y) => {
-    const k = `${id}:${i}/${zt}/${x}/${y}`;
-    if (!bmCache.has(k)) { bmCache.set(k, tileBitmap(id, i, zt, x, y).catch(() => null)); if (bmCache.size > 400) bmCache.delete(bmCache.keys().next().value); }
-    return bmCache.get(k);
-  };
-  let missing = 0, total = 0;
-  const nx = Math.ceil(W / BLOCK), ny = Math.ceil(H / BLOCK), nb = nx * ny; let bi = 0;
-  for (let by = 0; by < ny; by++) for (let bx = 0; bx < nx; bx++) {
-    bi++;
-    const X0 = bx * BLOCK, Y0 = by * BLOCK, bw = Math.min(BLOCK, W - X0), bh = Math.min(BLOCK, H - Y0);
-    const c = document.createElement('canvas'); c.width = bw; c.height = bh; const ctx = c.getContext('2d');
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, bw, bh);
-    const ox = o[0] + X0, oy = o[1] + Y0;
-    for (const id of srcs) {
-      const S = SOURCES[id], zt = Math.min(z, S.zmax), k = 2 ** (z - zt);
-      if (zt < S.zmin) continue;
-      const tx0 = Math.floor(ox / k / 256), ty0 = Math.floor(oy / k / 256), tx1 = Math.floor((ox + bw - 1) / k / 256), ty1 = Math.floor((oy + bh - 1) / k / 256);
-      for (let i = 0; i < nUrls(S); i++) {
-        const jobs = []; for (let x = tx0; x <= tx1; x++) for (let y = ty0; y <= ty1; y++) jobs.push([x, y]);
-        let done = 0;
-        const work = async () => { while (jobs.length) { const [x, y] = jobs.shift(); total++;
-          const bm = await getBm(id, i, zt, x, y);
-          if (bm) { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bm, x * 256 * k - ox, y * 256 * k - oy, 256 * k, 256 * k); } else missing++;
-          if (++done % 8 === 0) $('busyText').textContent = `Bloc ${bi}/${nb} · ${S.name}…`; } };
-        await Promise.all(Array.from({ length: 6 }, work));
-      }
+const toJpeg = (c, q = 0.88) => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('image illisible (source bloquée ?)'))), 'image/jpeg', q));
+async function composeTile(srcs, z, x, y, poly, withFeats, cache) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 256, 256);
+  let got = 0, want = 0;
+  for (const id of srcs) {
+    const S = SOURCES[id]; const zt = Math.min(z, S.zmax); if (zt < S.zmin) continue;
+    const dz = z - zt, k = 2 ** dz, px = x >> dz, py = y >> dz, sub = 256 / k, sx = (x - (px << dz)) * sub, sy = (y - (py << dz)) * sub;
+    for (let i = 0; i < nUrls(S); i++) {
+      want++;
+      const key = `${id}:${i}/${zt}/${px}/${py}`;
+      let bm = cache.get(key);
+      if (bm === undefined) { bm = await tileBitmap(id, i, zt, px, py).catch(() => null); cache.set(key, bm); if (cache.size > 300) cache.delete(cache.keys().next().value); }
+      if (bm) { got++; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bm, sx, sy, sub, sub, 0, 0, 256, 256); }
     }
-    const toPx = (lon, lat) => { const p = mercPx(lon, lat, z); return [p[0] - ox, p[1] - oy]; };
-    if (poly) {
-      ctx.beginPath(); ctx.rect(0, 0, bw, bh);
-      poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
-      ctx.fillStyle = '#fff'; ctx.fill('evenodd');
-      ctx.beginPath(); poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
-      ctx.lineWidth = 3; ctx.strokeStyle = '#1f2328'; ctx.stroke();
-    }
-    if (withFeats) drawFeatsOn(ctx, toPx, bw, bh);
-    $('busyText').textContent = `Bloc ${bi}/${nb} · compression…`;
-    const jpg = await new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('image illisible (source bloquée ?)'))), 'image/jpeg', 0.88));
-    const img = await doc.embedJpg(await jpg.arrayBuffer());
-    page.drawImage(img, { x: ix + (X0 * 72) / dpi, y: iy + ih - ((Y0 + bh) * 72) / dpi, width: (bw * 72) / dpi, height: (bh * 72) / dpi });
-    thx.drawImage(c, X0 * tk, Y0 * tk, bw * tk, bh * tk);
-    c.width = c.height = 1;
   }
-  if (total && missing === total) throw new Error('aucune tuile disponible (hors ligne ou service bloqué)');
-  page.drawRectangle({ x: ix, y: iy, width: iw, height: ih, borderColor: PDFLib.rgb(0.2, 0.2, 0.2), borderWidth: 0.6 });
-  busy(true, 'Création du GeoPDF…');
-  const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica), fontB = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
-  const lat0 = (B.s + B.n) / 2, mPerPt = (156543.034 * Math.cos(lat0 * D2R) / 2 ** z) * (dpi / 72);
-  const sc = Math.round(mPerPt / 0.000352778);
-  const safe = (t) => String(t).replace(/[^ -ÿ]/g, '');
-  page.drawText(safe(name), { x: mg, y: mg + 26, size: 12, font: fontB });
-  page.drawText(safe(`Échelle 1:${sc.toLocaleString('fr-CA').replace(/\s/g, ' ')} (impression à 100 %) · WGS 84 / Pseudo-Mercator (EPSG:3857) · ${new Date().toLocaleDateString('fr-CA')}`), { x: mg, y: mg + 13, size: 7.5, font });
-  page.drawText(safe('Sources : ' + [...new Set(srcs.map(id => SOURCES[id].attr))].join(' · ')), { x: mg, y: mg + 2, size: 6.5, font, color: PDFLib.rgb(0.35, 0.35, 0.35) });
-  // barre d'échelle
-  const nice = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000].find(v => v / mPerPt > 60) || 10000;
-  const bl = nice / mPerPt, bx = pw - mg - bl, by = mg + 20;
-  page.drawRectangle({ x: bx, y: by, width: bl / 2, height: 4, color: PDFLib.rgb(0.1, 0.1, 0.1) });
-  page.drawRectangle({ x: bx + bl / 2, y: by, width: bl / 2, height: 4, color: PDFLib.rgb(1, 1, 1), borderColor: PDFLib.rgb(0.1, 0.1, 0.1), borderWidth: 0.5 });
-  page.drawText(nice >= 1000 ? nice / 1000 + ' km' : nice + ' m', { x: bx + bl - 18, y: by + 7, size: 7, font });
-  // Géoréférencement ISO 32000 (VP / Measure GEO)
-  const [lonL, latT] = pxLonLat(o[0], o[1], z), [lonR, latB] = pxLonLat(o[0] + W, o[1] + H, z);
-  const ctxp = doc.context;
-  const gcs = ctxp.obj({ Type: 'PROJCS', EPSG: 3857, WKT: PDFLib.PDFString.of(WKT_3857) });
-  const measure = ctxp.obj({ Type: 'Measure', Subtype: 'GEO', Bounds: [0, 0, 0, 1, 1, 1, 1, 0], LPTS: [0, 0, 0, 1, 1, 1, 1, 0],
-    GPTS: [latB, lonL, latT, lonL, latT, lonR, latB, lonR], GCS: gcs, PDU: ['M', 'SQM', 'DEG'] });
-  const vp = ctxp.obj({ Type: 'Viewport', Name: PDFLib.PDFString.of('Carte'), BBox: [ix, iy, ix + iw, iy + ih], Measure: measure });
-  page.node.set(PDFName.of('VP'), ctxp.obj([vp]));
-  doc.setTitle(name); doc.setProducer('GeoPDF Terrain'); doc.setCreator('GeoPDF Terrain');
-  const bytes = await doc.save();
-  const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  const geo = await extractGeoref(buf.slice(0));
-  if (!geo) throw new Error('géoréférencement non relu');
-  const id = uid();
-  await dbPut('files', { id, data: buf });
-  await dbPut('maps', { id, name, size: buf.byteLength, added: Date.now(), page: 1, numPages: 1, geo, thumb: th.toDataURL('image/jpeg', 0.7), custom: true });
-  busy(false);
-  const rr = await form({ title: 'Carte créée', html: `<p>« ${escapeHtml(name)} » : ${(buf.byteLength / 1048576).toFixed(1).replace('.', ',')} Mo, ${W} × ${H} px${missing ? `, ${missing} tuiles manquantes` : ''}. Elle est dans la liste de tes cartes, utilisable hors ligne.</p>`,
-    buttons: [{ label: 'Ouvrir', value: 'open', cls: 'pri', icon: 'map' }, { label: 'Partager le GeoPDF', value: 'share', icon: 'share' }] });
-  if (rr?.action === 'open') { closeMap(); openMap(id); }
-  if (rr?.action === 'share') shareBlob(name.replace(/[^\p{L}\p{N} ._-]/gu, '_') + '.pdf', new Blob([buf], { type: 'application/pdf' }));
+  const ox = x * 256, oy = y * 256;
+  const toPx = (lon, lat) => { const p = mercPx(lon, lat, z); return [p[0] - ox, p[1] - oy]; };
+  if (poly) {
+    ctx.beginPath(); ctx.rect(0, 0, 256, 256);
+    poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
+    ctx.fillStyle = '#fff'; ctx.fill('evenodd');
+    ctx.beginPath(); poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = '#1f2328'; ctx.stroke();
+  }
+  if (withFeats) drawFeatsOn(ctx, toPx, 256, 256);
+  return { canvas: c, got, want };
 }
-
+async function buildCustomMap({ name, B, poly, z, srcs, withFeats }) {
+  const id = uid(), sid = 'cm_' + id;
+  const tiles = cmTiles(B, poly, z);
+  busy(true, 'Création de la carte…');
+  const cache = new Map(); let done = 0, got = 0, want = 0, bytes = 0;
+  const jobs = tiles.slice();
+  const work = async () => { while (jobs.length) { const [x, y] = jobs.shift();
+    const t = await composeTile(srcs, z, x, y, poly, withFeats, cache); got += t.got; want += t.want;
+    const blob = await toJpeg(t.canvas); bytes += blob.size;
+    await dbPut('tiles', { k: `${sid}:0/${z}/${x}/${y}`, blob, t: Date.now() });
+    if (++done % 10 === 0) $('busyText').textContent = `Carte : ${done} / ${tiles.length} tuiles (zoom ${z})…`; } };
+  await Promise.all(Array.from({ length: 4 }, work));
+  if (want && !got) { await dbDelPrefix('tiles', sid + ':'); throw new Error('aucune tuile source disponible (hors ligne ou service bloqué)'); }
+  let level = tiles.map(([x, y]) => [x, y]), zmin = z;
+  for (let zz = z - 1; zz >= Math.max(3, z - 10) && level.length > 1; zz--) {
+    const parents = [...new Map(level.map(([x, y]) => [`${x >> 1}_${y >> 1}`, [x >> 1, y >> 1]])).values()];
+    let n = 0;
+    for (const [px, py] of parents) {
+      const c = document.createElement('canvas'); c.width = c.height = 256; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 256, 256);
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+        const rec = await dbGet('tiles', `${sid}:0/${zz + 1}/${px * 2 + dx}/${py * 2 + dy}`);
+        if (rec) { const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, dx * 128, dy * 128, 128, 128); bm.close?.(); }
+      }
+      const blob = await toJpeg(c); bytes += blob.size;
+      await dbPut('tiles', { k: `${sid}:0/${zz}/${px}/${py}`, blob, t: Date.now() });
+      if (++n % 20 === 0) $('busyText').textContent = `Aperçus : zoom ${zz} (${n} / ${parents.length})…`;
+    }
+    level = parents; zmin = zz;
+  }
+  const top = await dbGet('tiles', `${sid}:0/${zmin}/${level[0][0]}/${level[0][1]}`);
+  let thumb = '';
+  if (top) { const bm = await createImageBitmap(top.blob); const c = document.createElement('canvas'); c.width = c.height = 128; c.getContext('2d').drawImage(bm, 0, 0, 128, 128); thumb = c.toDataURL('image/jpeg', 0.7); }
+  const meta = { id, name, kind: 'tiles', B, poly, zmin, zmax: z, srcs, withFeats, size: bytes, count: done, added: Date.now(), thumb,
+    attr: [...new Set(srcs.map(s => SOURCES[s]?.attr))].join(' · '), geo: { crs: { name: 'Web Mercator (tuiles)' } } };
+  await dbPut('maps', meta); registerCustomSource(meta);
+  busy(false);
+  const rr = await form({ title: 'Carte créée', html: `<p>« ${escapeHtml(name)} » : ${done.toLocaleString('fr-CA')} tuiles au zoom ${z}, ${(bytes / 1048576).toFixed(1).replace('.', ',')} Mo${want && got < want ? ` (${want - got} tuiles source manquantes)` : ''}. Elle est dans la liste de tes cartes, utilisable hors ligne.</p>`,
+    buttons: [{ label: 'Ouvrir', value: 'open', cls: 'pri', icon: 'map' }, { label: 'Exporter en GeoPDF', value: 'share', icon: 'share' }] });
+  if (rr?.action === 'open') { closeMap(); openTileMap(meta); }
+  if (rr?.action === 'share') exportTileMapPdf(meta);
+}
+function openTileMap(m) {
+  registerCustomSource(m);
+  showMapView(m.name, true);
+  cur = null; G = null; frame = mercFrame(); frame.baseOverride = 'cm_' + m.id; frame.tileMap = m; frameGen++;
+  resize();
+  minZ = 2 ** (m.zmin - 2 - 20); maxZ = 2 ** (Math.min(m.zmax + 3, 22) - 20);
+  fitBounds(m.B);
+  startGps();
+}
+async function exportTileMapPdf(m) {
+  const sid = 'cm_' + m.id, MAXPX = 36e6;
+  const dims = (zz) => { const a = mercPx(m.B.w, m.B.n, zz), b = mercPx(m.B.e, m.B.s, zz); return [Math.ceil(b[0] - a[0]), Math.ceil(b[1] - a[1]), a]; };
+  let z = m.zmax;
+  while (z > m.zmin && dims(z)[0] * dims(z)[1] > MAXPX) z--;
+  const [W, H, o] = dims(z);
+  if (z < m.zmax && !(await form({ title: 'Export GeoPDF', html: `<p>Pour que le PDF reste ouvrable sur un téléphone, il sera exporté au zoom ${z} (${W} × ${H} px) plutôt qu'au zoom ${m.zmax}. La carte dans l'app garde tout son détail.</p>`, buttons: [{ label: 'Exporter', value: 'ok', cls: 'pri' }] }))) return;
+  busy(true, 'Export GeoPDF…');
+  try {
+    const BLOCK = 2048, dpi = Math.max(150, Math.ceil((Math.max(W, H) * 72) / 14000));
+    const doc = await PDFDocument.create();
+    const iw = (W * 72) / dpi, ih = (H * 72) / dpi, band = 44, mg = 18, pw = Math.max(iw + 2 * mg, 300), ph = ih + band + 2 * mg;
+    const page = doc.addPage([pw, ph]); const ix = (pw - iw) / 2, iy = mg + band;
+    const nb = Math.ceil(W / BLOCK) * Math.ceil(H / BLOCK); let bi = 0;
+    for (let Y0 = 0; Y0 < H; Y0 += BLOCK) for (let X0 = 0; X0 < W; X0 += BLOCK) {
+      const bw = Math.min(BLOCK, W - X0), bh = Math.min(BLOCK, H - Y0);
+      const c = document.createElement('canvas'); c.width = bw; c.height = bh; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, bw, bh);
+      const ox = o[0] + X0, oy = o[1] + Y0;
+      for (let x = Math.floor(ox / 256); x <= Math.floor((ox + bw - 1) / 256); x++) for (let y = Math.floor(oy / 256); y <= Math.floor((oy + bh - 1) / 256); y++) {
+        const rec = await dbGet('tiles', `${sid}:0/${z}/${x}/${y}`); if (!rec) continue;
+        const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, x * 256 - ox, y * 256 - oy); bm.close?.();
+      }
+      $('busyText').textContent = `Export GeoPDF : bloc ${++bi} / ${nb}…`;
+      const img = await doc.embedJpg(await (await toJpeg(c)).arrayBuffer());
+      page.drawImage(img, { x: ix + (X0 * 72) / dpi, y: iy + ih - ((Y0 + bh) * 72) / dpi, width: (bw * 72) / dpi, height: (bh * 72) / dpi });
+      c.width = c.height = 1;
+    }
+    page.drawRectangle({ x: ix, y: iy, width: iw, height: ih, borderColor: PDFLib.rgb(0.2, 0.2, 0.2), borderWidth: 0.6 });
+    const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica), fontB = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+    const lat0 = (m.B.s + m.B.n) / 2, mPerPt = (156543.034 * Math.cos(lat0 * D2R) / 2 ** z) * (dpi / 72), sc = Math.round(mPerPt / 0.000352778);
+    const safe = (t) => String(t).replace(/[^ -ÿ]/g, '');
+    page.drawText(safe(m.name), { x: mg, y: mg + 26, size: 12, font: fontB });
+    page.drawText(safe(`Échelle 1:${sc.toLocaleString('fr-CA').replace(/\s/g, ' ')} (impression à 100 %) · WGS 84 / Pseudo-Mercator (EPSG:3857) · ${new Date(m.added).toLocaleDateString('fr-CA')}`), { x: mg, y: mg + 13, size: 7.5, font });
+    page.drawText(safe('Sources : ' + (m.attr || '')), { x: mg, y: mg + 2, size: 6.5, font, color: PDFLib.rgb(0.35, 0.35, 0.35) });
+    const nice = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000].find(v => v / mPerPt > 60) || 10000;
+    const bl = nice / mPerPt, bx0 = pw - mg - bl, by0 = mg + 20;
+    page.drawRectangle({ x: bx0, y: by0, width: bl / 2, height: 4, color: PDFLib.rgb(0.1, 0.1, 0.1) });
+    page.drawRectangle({ x: bx0 + bl / 2, y: by0, width: bl / 2, height: 4, color: PDFLib.rgb(1, 1, 1), borderColor: PDFLib.rgb(0.1, 0.1, 0.1), borderWidth: 0.5 });
+    page.drawText(nice >= 1000 ? nice / 1000 + ' km' : nice + ' m', { x: bx0 + bl - 18, y: by0 + 7, size: 7, font });
+    const [lonL, latT] = pxLonLat(o[0], o[1], z), [lonR, latB] = pxLonLat(o[0] + W, o[1] + H, z);
+    const cx = doc.context;
+    const gcs = cx.obj({ Type: 'PROJCS', EPSG: 3857, WKT: PDFLib.PDFString.of(WKT_3857) });
+    const measure = cx.obj({ Type: 'Measure', Subtype: 'GEO', Bounds: [0, 0, 0, 1, 1, 1, 1, 0], LPTS: [0, 0, 0, 1, 1, 1, 1, 0], GPTS: [latB, lonL, latT, lonL, latT, lonR, latB, lonR], GCS: gcs, PDU: ['M', 'SQM', 'DEG'] });
+    page.node.set(PDFName.of('VP'), cx.obj([cx.obj({ Type: 'Viewport', Name: PDFLib.PDFString.of('Carte'), BBox: [ix, iy, ix + iw, iy + ih], Measure: measure })]));
+    doc.setTitle(m.name); doc.setProducer('GeoPDF Terrain');
+    const bytes = await doc.save();
+    busy(false);
+    shareBlob(m.name.replace(/[^\p{L}\p{N} ._-]/gu, '_') + '.pdf', new Blob([bytes], { type: 'application/pdf' }));
+  } catch (e) { busy(false); toast('Export impossible : ' + e.message, 5000); }
+}
 function drawFeatsOn(ctx, toPx, W, H) {
   const vis = new Set(layers.filter(l => l.visible).map(l => l.id));
   for (const pass of ['polygon', 'line']) for (const f of feats) {
