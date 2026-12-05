@@ -1,0 +1,39 @@
+name: Rôles d'évaluation foncière
+on:
+  push:
+    paths: ['tools/build_role.py', '.github/workflows/role.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '17 7 20 4 *'   # chaque année, après la publication du nouveau rôle
+permissions:
+  contents: write
+concurrency: role
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dépendances
+        run: pip install pyogrio geopandas shapely pyproj numpy
+      - name: Téléchargement du rôle (MAMH, CC BY 4.0)
+        run: |
+          Y=$(date +%Y)
+          for y in $Y $((Y-1)); do
+            if curl -fL --retry 3 -o role.zip "https://donneesouvertes.affmunqc.net/role/ROLE${y}_GEOPACKAGE.zip"; then echo "Rôle $y"; break; fi
+          done
+          unzip -o -q role.zip -d role_src && rm role.zip && ls -laR role_src | head -20
+      - name: Découpage en tuiles
+        run: python tools/build_role.py role_src data/role
+      - name: Publication
+        run: |
+          rm -rf role_src
+          git config user.name "github-actions[bot]"
+          git config user.email "41898315+github-actions[bot]@users.noreply.github.com"
+          git add data/role
+          git commit -q -m "Données d'évaluation foncière (rôle MAMH)" || { echo "Aucun changement"; exit 0; }
+          git pull --rebase -q
+          git push

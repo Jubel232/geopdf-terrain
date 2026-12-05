@@ -1381,7 +1381,7 @@ function showQueryResult(res, lon, lat) {
     const ring = l.rings[0] || [];
     html += `${html ? '<hr style="border:0;border-top:1px solid #e2e5e9">' : ''}<div class="ttl">Lot ${escapeHtml(no)}</div><div class="sub">Cadastre du Québec</div>
       <table><tr><td>Aire</td><td>${fmtArea(polyArea(ring))}</td></tr><tr><td>Périmètre</td><td>${fmtDist(lineLen([...ring, ring[0]]))}</td></tr></table>
-      <a href="https://appli.foncier.gouv.qc.ca/Infolot/" target="_blank" rel="noopener" class="infolot" data-lot="${escapeHtml(no)}">${icon('link')} Ouvrir Infolot (le n° de lot est copié, colle-le dans la recherche)</a>`;
+      <a href="https://appli.foncier.gouv.qc.ca/Infolot/" target="_blank" rel="noopener" class="infolot" data-lot="${escapeHtml(no)}">${icon('link')} Ouvrir Infolot (le n° de lot est copié, colle-le dans la recherche)</a><div class="rolebox" data-k="${res.lots.indexOf(l)}"><div class="hint">Évaluation foncière…</div></div>`;
   }
   if (!html) html = `<div class="sub">${res.errs.length && !res.offline ? 'Service non joignable (' + escapeHtml(res.errs.join(' ; ')) + ')' : 'Aucun lot ni repère à cet endroit' + (res.offline ? ' dans les données hors ligne' : '')}.</div>`;
   else if (res.offline) html += `<div class="hint">Résultat tiré des données hors ligne.</div>`;
@@ -1390,6 +1390,10 @@ function showQueryResult(res, lon, lat) {
   btns.push(['Fermer', hidePopup, 'close']);
   selected = null; pressPt = null;
   showPopup(html, btns); requestDraw();
+  for (const box of $('popText').querySelectorAll('.rolebox')) {
+    const l = res.lots[+box.dataset.k];
+    roleForLot(l.rings[0] || [], lon, lat).then(u => { box.innerHTML = roleHtml(u); });
+  }
   for (const a of $('popText').querySelectorAll('a.infolot')) a.addEventListener('click', () => { try { navigator.clipboard?.writeText(a.dataset.lot.replace(/\s/g, ' ')); } catch {} });
 }
 async function addQueryToLayer(res) {
@@ -1427,6 +1431,54 @@ async function downloadVectors(B, which, progress) {
     });
   }
   vcache = null; return n;
+}
+
+// ============================================================ Rôle d'évaluation foncière (MAMH, tuiles préparées sur GitHub)
+let roleMeta;
+async function roleMetaGet() {
+  if (roleMeta !== undefined) return roleMeta;
+  try { const r = await fetch('./data/role/meta.json'); roleMeta = r.ok ? await r.json() : null; } catch { roleMeta = null; }
+  return roleMeta;
+}
+async function roleTilesFor(b) {
+  const m = await roleMetaGet(); if (!m) return null;
+  const T = m.tile, rows = [];
+  for (let ix = Math.floor(b[0] / T); ix <= Math.floor(b[2] / T); ix++) for (let iy = Math.floor(b[1] / T); iy <= Math.floor(b[3] / T); iy++) {
+    try { const r = await fetch(`./data/role/${ix}_${iy}.json`); if (r.ok) rows.push(...(await r.json())); } catch {}
+  }
+  return rows;
+}
+async function roleForLot(ring, lon, lat) {
+  const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
+  const rows = await roleTilesFor([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+  if (!rows) return null;
+  let hits = rows.filter(r => pointInPoly([r[0], r[1]], ring));
+  if (!hits.length) { // unité dont le point tombe hors du lot : la plus proche du point touché (< 40 m)
+    let best = null, bd = 40; for (const r of rows) { const d = haversine(lat, lon, r[1], r[0]); if (d < bd) { bd = d; best = r; } }
+    if (best) hits = [best];
+  }
+  return hits;
+}
+const CUBF_CAT = { 1: 'Résidentiel', 2: 'Industrie manufacturière', 3: 'Industrie manufacturière', 4: 'Transports, communications, services publics', 5: 'Commercial', 6: 'Services', 7: 'Culturel, récréatif et loisirs', 8: 'Production et extraction de richesses naturelles', 9: 'Immeuble non exploité ou étendue d\'eau' };
+const CUBF = { '1000': 'Logement', '1100': 'Chalet ou maison de villégiature', '1211': 'Maison mobile', '5000': 'Commerce', '8100': 'Agriculture', '8300': 'Forêt', '9100': 'Espace de terrain non aménagé', '9200': 'Étendue d\'eau', '9300': 'Terrain vague' };
+const money = (v) => (v == null ? '—' : grp(+v, 0) + ' $');
+function roleHtml(units) {
+  if (units == null) return '<div class="hint">Évaluation foncière : données en préparation sur le serveur (traitement GitHub en cours ou à relancer).</div>';
+  if (!units.length) return '<div class="hint">Évaluation foncière : aucune unité d\'évaluation trouvée pour ce lot.</div>';
+  const yr = roleMeta?.year ? ` ${roleMeta.year}` : '';
+  return units.slice(0, 6).map(u => {
+    const cubf = String(u[3] || ''), use = CUBF[cubf] || CUBF_CAT[cubf[0]] || '';
+    return `<div class="ttl" style="margin-top:8px;font-size:14px">Rôle d'évaluation${yr}${u[2] ? ' · ' + escapeHtml(u[2]) : ''}</div><table>
+      <tr><td>Valeur de l'immeuble</td><td><b>${money(u[7])}</b></td></tr>
+      <tr><td>Terrain / bâtiment</td><td>${money(u[5])} / ${money(u[6])}</td></tr>
+      ${u[8] != null ? `<tr><td>Rôle antérieur</td><td>${money(u[8])}</td></tr>` : ''}
+      <tr><td>Utilisation</td><td>${escapeHtml(cubf)}${use ? ' · ' + escapeHtml(use) : ''}</td></tr>
+      ${u[4] != null ? `<tr><td>Superficie du terrain</td><td>${grp(+u[4], 0)} m²</td></tr>` : ''}
+      ${u[9] ? `<tr><td>Année de construction</td><td>${u[9]}${u[10] === 'E' ? ' (estimée)' : ''}</td></tr>` : ''}
+      ${u[11] ? `<tr><td>Logements</td><td>${u[11]}</td></tr>` : ''}
+      ${u[12] ? `<tr><td>Matricule</td><td>${escapeHtml(u[12])}</td></tr>` : ''}
+      ${u[14] ? `<tr><td>Date de référence</td><td>${escapeHtml(u[14])}</td></tr>` : ''}</table>`;
+  }).join('') + (units.length > 6 ? `<div class="hint">+ ${units.length - 6} autres unités (copropriété ?)</div>` : '') + '<div class="hint">Source : rôles d\'évaluation foncière, MAMH (CC BY 4.0). Noms des propriétaires non diffusés.</div>';
 }
 
 // ============================================================ Feuille : onglets
@@ -1760,12 +1812,14 @@ async function downloadDialog() {
     ...cands.map(([id, S]) => ({ id: 'src_' + id, label: 'Image : ' + S.name + (S.noCors ? ' (bloqué par le serveur)' : ''), type: 'check', value: defIds.has(id), disabled: S.noCors })),
     { id: 'vec_geod', label: 'Données interrogeables : points géodésiques', type: 'check', value: settings.overlays.includes('geod') },
     { id: 'vec_cadastre', label: 'Données interrogeables : lots du cadastre', type: 'check', value: settings.overlays.includes('cadastre') },
+    { id: 'vec_role', label: 'Données interrogeables : évaluations foncières', type: 'check', value: settings.overlays.includes('cadastre') },
     { id: 'z1', label: 'Détail maximal (estimation pour les sources cochées par défaut)', type: 'select', options: opts, value: String(Math.min(17, Math.max(zc + 2, 15))) }],
     buttons: [{ label: 'Télécharger', value: 'ok', cls: 'pri' }] });
   if (!r) return;
   const ids = cands.map(([id]) => id).filter(id => r.values['src_' + id]);
   const vec = ['geod', 'cadastre'].filter(id => r.values['vec_' + id]);
-  if (!ids.length && !vec.length) return toast('Aucune source choisie');
+  if (r.values.vec_role) roleTilesFor([B.w, B.s, B.e, B.n]).then(rows => rows && toast(`Évaluations foncières gardées hors ligne : ${rows.length} unités`)).catch(() => {});
+  if (!ids.length && !vec.length && !r.values.vec_role) return toast('Aucune source choisie');
   const list = tilesFor(ids, B, z0, +r.values.z1);
   if (list.length > 60000) return toast(`Trop de tuiles (${list.length}). Réduis la zone ou le détail.`, 4500);
   $('sheet').classList.add('hidden');
