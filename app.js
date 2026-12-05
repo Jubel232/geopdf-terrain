@@ -436,9 +436,9 @@ const SOURCES = {
     attr: '© Ressources naturelles Canada (Licence du gouvernement ouvert)',
     urls: ['https://geoappext.nrcan.gc.ca/arcgis/rest/services/BaseMaps/CBMT_CBCT_GEOM_3857/MapServer/tile/{z}/{y}/{x}',
            'https://geoappext.nrcan.gc.ca/arcgis/rest/services/BaseMaps/CBCT_TXT_3857/MapServer/tile/{z}/{y}/{x}'] },
-  cadastre: { short: 'Cadastre', zc: '#c62828', name: 'Cadastre du Québec (lots)', kind: 'overlay', zmin: 15, zmax: 20, dl: true, query: true,
+  cadastre: { short: 'Cadastre', zc: '#c62828', name: 'Cadastre du Québec (lots)', kind: 'overlay', zmin: 15, zmax: 20, dlMax: 18, dl: true, query: true,
     attr: 'Cadastre © Gouvernement du Québec', export: CAD_URL },
-  geod: { short: 'Géodésie', zc: '#2e7d32', name: 'Points géodésiques du Québec', kind: 'overlay', zmin: 11, zmax: 20, dl: true, query: true,
+  geod: { short: 'Géodésie', zc: '#2e7d32', name: 'Points géodésiques du Québec', kind: 'overlay', zmin: 11, zmax: 20, dlMax: 17, dl: true, query: true,
     attr: 'Réseau géodésique © Gouvernement du Québec (CC BY 4.0)', export: GEOD_URL, layers: 'show:0,1,2,3,4,5,6,7,8' },
 };
 const nUrls = (S) => (S.export ? 1 : S.urls.length);
@@ -955,9 +955,9 @@ function editCoordsWithCross() { const [cx, cy] = centerPt(); const c = s2w(cx, 
 function updateEditStats() {
   if (!edit) return;
   const n = edit.coords.length, live = editCoordsWithCross();
-  const label = { line: 'Ligne', polygon: 'Polygone', measure: 'Mesure', mapzone: 'Zone de la carte' }[edit.mode];
+  const label = { line: 'Ligne', polygon: 'Polygone', measure: 'Mesure', mapzone: 'Zone de la carte', dlzone: 'Zone à télécharger' }[edit.mode];
   let t = `<b>${label}</b> · ${n} sommet${n > 1 ? 's' : ''}`;
-  if (edit.mode === 'polygon' || edit.mode === 'mapzone') {
+  if (edit.mode === 'polygon' || edit.mode === 'mapzone' || edit.mode === 'dlzone') {
     if (live.length >= 3) t += ` · aire ${fmtArea(polyArea(live))} · périm. ${fmtDist(lineLen([...live, live[0]]))}`;
   } else {
     t += ` · ${fmtDist(lineLen(live))}`;
@@ -971,6 +971,10 @@ $('eGps').onclick = () => { if (!fix) return toast('Position pas encore disponib
 $('eUndo').onclick = () => { edit.coords.pop(); updateEditStats(); requestDraw(); };
 $('eCancel').onclick = cancelEdit;
 $('eDone').onclick = async () => {
+  if (edit.mode === 'dlzone') {
+    if (edit.coords.length < 3) return toast('Il faut au moins 3 sommets');
+    const poly = edit.coords.map(c => [c[0], c[1]]); cancelEdit(); downloadDialog({ poly }); return;
+  }
   if (edit.mode === 'mapzone') {
     if (edit.coords.length < 3) return toast('Il faut au moins 3 sommets');
     const poly = edit.coords.map(c => [c[0], c[1]]); cancelEdit(); createMapDialog({ poly }); return;
@@ -1078,13 +1082,15 @@ function draw() {
       const srcs = [...(zn.ids || []), ...((zn.vecReq || []).map(v => v === 'cadastre' ? 'cadastre' : 'geod'))].filter((v, i, a) => a.indexOf(v) === i);
       srcs.forEach((id, k) => {
         const S = SOURCES[id]; if (!S) return;
-        const inset = k * 3; const corners = [[zn.b.w, zn.b.n], [zn.b.e, zn.b.n], [zn.b.e, zn.b.s], [zn.b.w, zn.b.s]].map(p => w2s(p[0], p[1]));
-        const cx = corners.reduce((a, p) => a + p[0], 0) / 4, cy = corners.reduce((a, p) => a + p[1], 0) / 4;
+        const inset = k * 3; const corners = (zn.poly || [[zn.b.w, zn.b.n], [zn.b.e, zn.b.n], [zn.b.e, zn.b.s], [zn.b.w, zn.b.s]]).map(p => w2s(p[0], p[1]));
+        const cx = corners.reduce((a, p) => a + p[0], 0) / corners.length, cy = corners.reduce((a, p) => a + p[1], 0) / corners.length;
         const pts = corners.map(([x, y]) => { const dx = cx - x, dy = cy - y, d = Math.hypot(dx, dy) || 1; return [x + dx / d * inset, y + dy / d * inset]; });
         ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
-        ctx.setLineDash([7, 4]); ctx.lineWidth = 2; ctx.strokeStyle = S.zc; ctx.stroke(); ctx.setLineDash([]);
-        const lab = `${zn.name} · ${S.short}${S.kind === 'overlay' && (zn.vecReq || []).includes(id) && !(zn.ids || []).includes(id) ? ' (données)' : ` z${Math.max(zn.z0, S.zmin)}–${Math.min(zn.z1, S.zmax)}`}`;
-        const tx = pts[0][0] + 4, ty = pts[0][1] + 14 + k * 14;
+        ctx.setLineDash([7, 4]); ctx.lineWidth = zn === selZone ? 4 : 2; ctx.strokeStyle = S.zc; ctx.stroke(); ctx.setLineDash([]);
+        const lv = zn.levels?.[id] || [Math.max(zn.z0, S.zmin), Math.min(zn.z1, S.zmax)];
+        const lab = `${zn.name} · ${S.short}${S.kind === 'overlay' && (zn.vecReq || []).includes(id) && !(zn.ids || []).includes(id) ? ' (données)' : ` z${lv[0]}–${lv[1]}`}`;
+        const top = pts.reduce((a, p) => (p[1] < a[1] ? p : a), pts[0]);
+        const tx = top[0] + 4, ty = top[1] + 14 + k * 14;
         ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.strokeText(lab, tx, ty); ctx.fillStyle = S.zc; ctx.fillText(lab, tx, ty);
       });
     }
@@ -1108,7 +1114,7 @@ function draw() {
   if (edit) {
     const live = editCoordsWithCross().map(p => w2s(p[0], p[1]));
     ctx.beginPath(); live.forEach((s, i) => (i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1])));
-    if ((edit.mode === 'polygon' || edit.mode === 'mapzone') && live.length >= 3) { ctx.closePath(); ctx.fillStyle = 'rgba(255,196,0,.2)'; ctx.fill(); }
+    if ((edit.mode === 'polygon' || edit.mode === 'mapzone' || edit.mode === 'dlzone') && live.length >= 3) { ctx.closePath(); ctx.fillStyle = 'rgba(255,196,0,.2)'; ctx.fill(); }
     ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.stroke();
     ctx.lineWidth = 3; ctx.strokeStyle = '#ffc400'; ctx.setLineDash([8, 6]); ctx.stroke(); ctx.setLineDash([]);
     for (const s of live.slice(0, -1)) { ctx.beginPath(); ctx.arc(s[0], s[1], 5, 0, 7); ctx.fillStyle = '#ffc400'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke(); }
@@ -1221,8 +1227,8 @@ function syncPanelH() {
 }
 
 // ============================================================ Sélection, appui long, popup
-let selected = null, pressPt = null, qHl = null;
-function hidePopup() { $('popup').classList.add('hidden'); selected = null; pressPt = null; qHl = null; requestDraw(); }
+let selected = null, pressPt = null, qHl = null, selZone = null;
+function hidePopup() { $('popup').classList.add('hidden'); selected = null; pressPt = null; qHl = null; selZone = null; requestDraw(); }
 function showPopup(html, btns) {
   $('popText').innerHTML = html; const bb = $('popBtns'); bb.innerHTML = '';
   for (const [label, fn, ic] of btns) { const b = document.createElement('button'); b.innerHTML = (ic ? icon(ic) : '') + escapeHtml(label); b.onclick = fn; bb.appendChild(b); }
@@ -1262,6 +1268,14 @@ function tapAt(sx, sy) {
     if (d < bd) { bd = d; best = f; }
   }
   if (!best || bd > 18) {
+    if (settings.showZones) { // contour d'une zone hors ligne ?
+      let zb = null, zd = 16;
+      for (const zn of zonesMem) {
+        const ring = (zn.poly || [[zn.b.w, zn.b.n], [zn.b.e, zn.b.n], [zn.b.e, zn.b.s], [zn.b.w, zn.b.s]]).map(p => w2s(p[0], p[1]));
+        for (let i = 0; i < ring.length; i++) { const d = distSeg([sx, sy], ring[i], ring[(i + 1) % ring.length]); if (d < zd) { zd = d; zb = zn; } }
+      }
+      if (zb) { showZone(zb); return; }
+    }
     if (settings.overlays.some(id => SOURCES[id]?.query)) { const [lon, lat] = s2w(sx, sy); identifyAt(lon, lat, sx, sy); return; }
     if (!$('popup').classList.contains('hidden')) hidePopup(); return;
   }
@@ -1763,14 +1777,14 @@ async function fillBases() {
     o.innerHTML = `<input type="checkbox" ${settings.showZones ? 'checked' : ''}><div class="d">Afficher les limites des zones téléchargées<small>Un contour par couche, avec ses niveaux de zoom</small></div>`;
     o.querySelector('input').onchange = (e) => { settings.showZones = e.target.checked; saveSettings(); requestDraw(); }; el.appendChild(o); }
   const b = document.createElement('div'); b.className = 'row wrap';
-  b.innerHTML = `<button id="bDl">${icon('download')}Télécharger la zone affichée</button>`;
-  el.appendChild(b); $('bDl').onclick = downloadDialog;
+  b.innerHTML = `<button id="bDl">${icon('frame')}Zone affichée</button><button id="bDlP">${icon('polygon')}Tracer un polygone</button>`;
+  el.appendChild(b); $('bDl').onclick = () => downloadDialog(); $('bDlP').onclick = () => { $('sheet').classList.add('hidden'); startEdit('dlzone'); toast('Place les sommets de la zone avec la croix, puis valide'); };
   const zones = (await dbAll('zones')).sort((a, b) => b.t - a.t);
   for (const z of zones) {
     const d = document.createElement('div'); d.className = 'feat'; d.style.paddingLeft = '0';
-    d.innerHTML = `<div class="t"><span></span><small>${z.count} tuiles${z.vec ? ` · ${z.vec} objets interrogeables` : ''} · ${(z.bytes / 1048576).toFixed(1).replace('.', ',')} Mo · zoom ${z.z0}–${z.z1} · ${new Date(z.t).toLocaleDateString('fr-CA')}</small></div><button class="v">Voir</button><button class="ib x">${icon('trash')}</button>`;
+    d.innerHTML = `<div class="t"><span></span><small>${zoneDesc(z)}</small></div><button class="v">Voir</button><button class="ib x">${icon('trash')}</button>`;
     d.querySelector('span').textContent = z.name;
-    d.querySelector('.v').onclick = () => { if (frame?.type !== 'base') return toast('Ouvre la Carte de base pour voir la zone'); $('sheet').classList.add('hidden'); fitBounds(z.b); };
+    d.querySelector('.v').onclick = () => { $('sheet').classList.add('hidden'); fitBounds(z.b); showZone(z); };
     d.querySelector('.x').onclick = async () => { if (!(await confirmBox(`Supprimer la zone « ${z.name} » ?`))) return; await deleteZone(z); fillBases(); };
     el.appendChild(d);
   }
@@ -1784,6 +1798,17 @@ async function fillBases() {
   a.textContent = 'Sources : OpenStreetMap, OpenTopoMap et Esri ne permettent pas le téléchargement en masse ; leurs tuiles consultées restent en cache. Les données du Québec (CC BY 4.0) et de RNCan (Licence du gouvernement ouvert) sont téléchargeables.';
   el.appendChild(a);
 }
+function zoneDesc(z) {
+  const lv = z.levels ? Object.entries(z.levels).map(([id, l]) => `${SOURCES[id]?.short || id} z${l[0]}–${l[1]}`).join(', ') : `zoom ${z.z0}–${z.z1}`;
+  return `${z.count} tuiles${z.vec ? ` · ${z.vec} objets interrogeables` : ''} · ${(z.bytes / 1048576).toFixed(1).replace('.', ',')} Mo · ${lv} · ${new Date(z.t).toLocaleDateString('fr-CA')}${z.poly ? ' · polygone' : ''}`;
+}
+function showZone(z) {
+  selected = null; pressPt = null; selZone = z; requestDraw();
+  showPopup(`<div class="ttl">${escapeHtml(z.name)}</div><div class="sub">Zone hors ligne</div>${escapeHtml(zoneDesc(z))}`, [
+    ['Compléter', () => { hidePopup(); runDownload(z, tilesFor(z.ids || [], z.b, z.levels || zoneLevels(z.ids || [], z.z1), z.poly)); }, 'download'],
+    ['Supprimer', async () => { if (!(await confirmBox(`Supprimer la zone « ${z.name} » et ses tuiles ?`))) return; hidePopup(); await deleteZone(z); toast('Zone supprimée'); }, 'trash'],
+    ['Fermer', hidePopup, 'close']]);
+}
 function fitBounds(b) {
   const [cx, cy] = centerPt();
   const p1 = frame.wgsToBase(b.w, b.n), p2 = frame.wgsToBase(b.e, b.s);
@@ -1791,43 +1816,56 @@ function fitBounds(b) {
   view.rot = 0; view.z = Math.min(maxZ, Math.min((innerWidth - 40) / w, ($('infoPanel').getBoundingClientRect().top - $('topBar').getBoundingClientRect().bottom - 40) / h));
   view.tx = 0; view.ty = 0; centerOn((b.w + b.e) / 2, (b.n + b.s) / 2);
 }
-function tilesFor(ids, B, z0, z1) {
-  const list = [];
-  for (const id of ids) { const S = SOURCES[id];
-    for (let z = Math.max(z0, S.zmin); z <= Math.min(z1, S.zmax); z++) { const r = tileRange(B, z);
-      for (let i = 0; i < nUrls(S); i++) for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++) list.push([id, i, z, x, y]); } }
-  return list;
+function rectHitsPoly(r, poly) { // r = {w,e,s,n} en degrés
+  if (!poly) return true;
+  const cs = [[r.w, r.n], [r.e, r.n], [r.e, r.s], [r.w, r.s]];
+  if (cs.some(c => pointInPoly(c, poly))) return true;
+  if (poly.some(p => p[0] >= r.w && p[0] <= r.e && p[1] >= r.s && p[1] <= r.n)) return true;
+  const X = (a, b, c, d) => { const o = (p, q, t) => Math.sign((q[0] - p[0]) * (t[1] - p[1]) - (q[1] - p[1]) * (t[0] - p[0])); return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b); };
+  for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; for (let k = 0; k < 4; k++) if (X(p, q, cs[k], cs[(k + 1) % 4])) return true; }
+  return false;
 }
-async function downloadDialog() {
+function zoneLevels(ids, cap) { const L = {}; for (const id of ids) { const S = SOURCES[id]; L[id] = [Math.max(S.zmin, 3), Math.min(S.dlMax ?? S.zmax, cap ?? 99)]; } return L; }
+function tilesFor(ids, B, levels, poly, count) {
+  const list = []; let n = 0;
+  for (const id of ids) { const S = SOURCES[id], [lo, hi] = levels[id] || [S.zmin, S.zmax];
+    for (let z = lo; z <= hi; z++) { const r = tileRange(B, z), nn = 2 ** z;
+      for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++) {
+        if (poly && !rectHitsPoly({ w: tLon(x, nn), e: tLon(x + 1, nn), n: tLat(y, nn), s: tLat(y + 1, nn) }, poly)) continue;
+        for (let i = 0; i < nUrls(S); i++) { n++; if (!count) list.push([id, i, z, x, y]); } } } }
+  return count ? n : list;
+}
+async function downloadDialog(opt = {}) {
   if (!geoOK()) return toast('Carte non géoréférencée');
   if (!navigator.onLine) return toast('Connexion requise pour télécharger');
-  const B = viewBounds(); const zc = Math.round(idealZoom());
+  const poly = opt.poly || null;
+  const B = poly ? { w: Math.min(...poly.map(p => p[0])), e: Math.max(...poly.map(p => p[0])), s: Math.min(...poly.map(p => p[1])), n: Math.max(...poly.map(p => p[1])) } : viewBounds();
   const cands = Object.entries(SOURCES).filter(([, S]) => S.dl);
   const defIds = new Set([settings.base, ...settings.overlays].filter(id => SOURCES[id]?.dl));
   if (!defIds.size) defIds.add('bdtq');
-  const z0 = Math.max(4, zc - 5);
-  const opts = [];
-  for (let z1 = Math.max(zc, 10); z1 <= 19; z1++) {
-    const n = tilesFor([...defIds], B, z0, z1).length;
-    opts.push([String(z1), `Zoom ${z1}${z1 >= 17 ? ' (très détaillé)' : z1 >= 15 ? ' (détaillé)' : ''} — ≈ ${n} tuiles, ${(n * 0.02).toFixed(0)} Mo`]);
-  }
-  const r = await form({ title: 'Télécharger la zone affichée', html: '<p class="hint">Les tuiles des niveaux de zoom sélectionnés sont gardées sur le téléphone pour un usage sans réseau. Dézoome d\'abord pour couvrir une plus grande zone.</p>', fields: [
+  const est = (cap) => { const n = tilesFor([...defIds], B, zoneLevels([...defIds], cap), poly, true); return `≈ ${n.toLocaleString('fr-CA')} tuiles, ${Math.max(1, Math.round(n * 0.022))} Mo`; };
+  const opts = [['max', `Détail maximal de chaque couche (${est(null)})`]];
+  for (const cap of [18, 17, 16, 15, 14]) opts.push([String(cap), `Jusqu'au zoom ${cap} (${est(cap)})`]);
+  const r = await form({ title: poly ? 'Télécharger le polygone' : 'Télécharger la zone affichée', html: `<p class="hint">Tous les niveaux sont téléchargés, du plus général jusqu'au détail choisi. ${poly ? 'Seules les tuiles qui touchent le polygone sont prises.' : 'Astuce : un polygone limite le nombre de tuiles.'} Les estimations portent sur les sources cochées par défaut.</p>`, fields: [
     { id: 'name', label: 'Nom de la zone', value: 'Zone ' + new Date().toLocaleDateString('fr-CA') },
-    ...cands.map(([id, S]) => ({ id: 'src_' + id, label: 'Image : ' + S.name + (S.noCors ? ' (bloqué par le serveur)' : ''), type: 'check', value: defIds.has(id), disabled: S.noCors })),
+    ...cands.map(([id, S]) => ({ id: 'src_' + id, label: 'Image : ' + S.name + ` (jusqu'au zoom ${S.dlMax ?? S.zmax})` + (S.noCors ? ' — bloqué par le serveur' : ''), type: 'check', value: defIds.has(id), disabled: S.noCors })),
     { id: 'vec_geod', label: 'Données interrogeables : points géodésiques', type: 'check', value: settings.overlays.includes('geod') },
     { id: 'vec_cadastre', label: 'Données interrogeables : lots du cadastre', type: 'check', value: settings.overlays.includes('cadastre') },
     { id: 'vec_role', label: 'Données interrogeables : évaluations foncières', type: 'check', value: settings.overlays.includes('cadastre') },
-    { id: 'z1', label: 'Détail maximal (estimation pour les sources cochées par défaut)', type: 'select', options: opts, value: String(Math.min(17, Math.max(zc + 2, 15))) }],
-    buttons: [{ label: 'Télécharger', value: 'ok', cls: 'pri' }] });
+    { id: 'z1', label: 'Détail', type: 'select', options: opts, value: 'max' }],
+    buttons: [{ label: 'Télécharger', value: 'ok', cls: 'pri', icon: 'download' }] });
   if (!r) return;
   const ids = cands.map(([id]) => id).filter(id => r.values['src_' + id]);
   const vec = ['geod', 'cadastre'].filter(id => r.values['vec_' + id]);
-  if (r.values.vec_role) roleTilesFor([B.w, B.s, B.e, B.n]).then(rows => rows && toast(`Évaluations foncières gardées hors ligne : ${rows.length} unités`)).catch(() => {});
   if (!ids.length && !vec.length && !r.values.vec_role) return toast('Aucune source choisie');
-  const list = tilesFor(ids, B, z0, +r.values.z1);
-  if (list.length > 60000) return toast(`Trop de tuiles (${list.length}). Réduis la zone ou le détail.`, 4500);
+  const levels = zoneLevels(ids, r.values.z1 === 'max' ? null : +r.values.z1);
+  const list = tilesFor(ids, B, levels, poly);
+  if (list.length > 120000) return toast(`Trop de tuiles (${list.length.toLocaleString('fr-CA')}). Réduis la zone, trace un polygone ou baisse le détail.`, 5000);
+  if (list.length > 30000 && !(await form({ title: `${list.length.toLocaleString('fr-CA')} tuiles (≈ ${Math.round(list.length * 0.022)} Mo)`, html: '<p>Le téléchargement peut prendre plusieurs minutes. Garde l\'app ouverte.</p>', buttons: [{ label: 'Continuer', value: 'ok', cls: 'pri' }] }))) return;
+  if (r.values.vec_role) roleTilesFor([B.w, B.s, B.e, B.n]).then(rows => rows && toast(`Évaluations foncières gardées hors ligne : ${rows.length} unités`)).catch(() => {});
   $('sheet').classList.add('hidden');
-  runDownload({ id: uid(), name: r.values.name, ids, vecReq: vec, b: B, z0, z1: +r.values.z1, t: Date.now() }, list);
+  const zs = Object.values(levels);
+  runDownload({ id: uid(), name: r.values.name, ids, vecReq: vec, role: !!r.values.vec_role, b: B, poly, levels, z0: zs.length ? Math.min(...zs.map(l => l[0])) : 0, z1: zs.length ? Math.max(...zs.map(l => l[1])) : 0, t: Date.now() }, list);
 }
 let dlAbort = false;
 $('dlCancel').onclick = () => { dlAbort = true; };
@@ -1860,15 +1898,25 @@ async function runDownload(zone, list) {
   }
   $('dlPanel').classList.add('hidden');
   zone.count = ok; zone.bytes = bytes;
-  if (ok || zone.vec) { await dbPut('zones', zone); zonesMem = await dbAll('zones'); }
+  if (ok || zone.vec) { zone.count = Math.max(ok, zone.count || 0); await dbPut('zones', zone); zonesMem = await dbAll('zones'); }
   if (blocked.size && fail > list.length * 0.5) { for (const id of blocked) SOURCES[id].noCors = true; toast('Le serveur a refusé le téléchargement (' + [...blocked].map(id => SOURCES[id].name).join(', ') + ').', 6000); }
   else toast(dlAbort ? `Téléchargement interrompu : ${ok} tuiles gardées` : `Zone prête hors ligne : ${ok} tuiles, ${(bytes / 1048576).toFixed(1).replace('.', ',')} Mo${fail ? ` (${fail} manquantes)` : ''}`, 5000);
   tcache.forEach((e) => { if (e.st !== 'ok') e.st = 'stale'; }); for (const [k, e] of [...tcache]) if (e.st === 'stale') tcache.delete(k);
   requestDraw();
 }
+function zoneCovers(zn, id, z, x, y) {
+  const lv = zn.levels?.[id] || (zn.ids?.includes(id) ? [zn.z0, zn.z1] : null); if (!lv || z < lv[0] || z > lv[1]) return false;
+  const n = 2 ** z, cx = tLon(x + 0.5, n), cy = tLat(y + 0.5, n);
+  return zn.poly ? rectHitsPoly({ w: tLon(x, n), e: tLon(x + 1, n), n: tLat(y, n), s: tLat(y + 1, n) }, zn.poly) : (cx >= zn.b.w && cx <= zn.b.e && cy >= zn.b.s && cy <= zn.b.n);
+}
 async function deleteZone(z) {
-  for (const [id, i, zz, x, y] of tilesFor(z.ids, z.b, z.z0, z.z1)) await dbDel('tiles', `${id}:${i}/${zz}/${x}/${y}`);
-  await dbDel('zones', z.id); zonesMem = await dbAll('zones'); tcache.clear(); requestDraw();
+  const others = zonesMem.filter(o => o.id !== z.id);
+  busy(true, 'Suppression…');
+  for (const [id, i, zz, x, y] of tilesFor(z.ids || [], z.b, z.levels || zoneLevels(z.ids || [], z.z1), z.poly)) {
+    if (others.some(o => zoneCovers(o, id, zz, x, y))) continue;
+    await dbDel('tiles', `${id}:${i}/${zz}/${x}/${y}`);
+  }
+  await dbDel('zones', z.id); zonesMem = await dbAll('zones'); tcache.clear(); busy(false); requestDraw();
 }
 
 // ---- Infos carte et réglages
@@ -1912,7 +1960,7 @@ window.__gpt = { identifyAt, view, get frame() { return frame; }, get feats() { 
 const WKT_3857 = 'PROJCS["WGS 84 / Pseudo-Mercator",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Mercator_1SP"],PARAMETER["central_meridian",0],PARAMETER["scale_factor",1],PARAMETER["false_easting",0],PARAMETER["false_northing",0],UNIT["metre",1],AUTHORITY["EPSG","3857"]]';
 const mercPx = (lon, lat, z) => { const n = 256 * 2 ** z, s = Math.sin(Math.max(-85.05, Math.min(85.05, lat)) * D2R); return [((lon + 180) / 360) * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n]; };
 const pxLonLat = (x, y, z) => { const n = 256 * 2 ** z; return [(x / n) * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * R2D]; };
-const MAX_SIDE = 30000, MAX_PX = 160e6, BLOCK = 2048;
+const MAX_SIDE = 120000, MAX_PX = 900e6, BLOCK = 2048;
 function mapPixels(B, z) { const a = mercPx(B.w, B.n, z), b = mercPx(B.e, B.s, z); return [Math.ceil(b[0] - a[0]), Math.ceil(b[1] - a[1])]; }
 
 async function createMapDialog({ bounds, poly }) {
@@ -1921,12 +1969,13 @@ async function createMapDialog({ bounds, poly }) {
   const okSrc = Object.entries(SOURCES).filter(([, S]) => S.dl && !S.noCors);
   const baseDef = SOURCES[settings.base]?.dl ? settings.base : 'bdtq';
   const zOpts = [];
-  for (let z = 20; z >= 8; z--) {
+  const natMax = Math.max(...okSrc.map(([, S]) => S.zmax));
+  for (let z = natMax; z >= 8; z--) {
     const [w, h] = mapPixels(B, z); if (w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_PX) continue;
     const [lon, lat] = [(B.w + B.e) / 2, (B.s + B.n) / 2];
     const res = 156543.034 * Math.cos(lat * D2R) / 2 ** z;
     const mb = w * h * 0.22 / 1048576;
-    zOpts.push([String(z), `${res < 1 ? res.toFixed(2).replace('.', ',') : res.toFixed(1).replace('.', ',')} m/pixel · ${w} × ${h} px · ≈ ${mb < 1 ? '< 1' : Math.round(mb)} Mo`]);
+    zOpts.push([String(z), `${z === natMax ? 'Détail maximal · ' : ''}${res < 1 ? res.toFixed(2).replace('.', ',') : res.toFixed(1).replace('.', ',')} m/pixel · ${w} × ${h} px · ≈ ${mb < 1 ? '< 1' : Math.round(mb)} Mo${mb > 150 ? ' (lourd, peut être lent)' : ''}`]);
   }
   if (!zOpts.length) return toast('Zone trop grande : dézoome moins ou trace un polygone plus petit', 4500);
   const r = await form({ title: 'Créer une carte GeoPDF', html: '<p class="hint">La carte est enregistrée avec tes PDF, utilisable hors ligne, et partageable comme GeoPDF (EPSG:3857). Seules les sources dont la licence permet la copie sont proposées.</p>', fields: [
@@ -1934,7 +1983,7 @@ async function createMapDialog({ bounds, poly }) {
     { id: 'base', label: 'Fond', type: 'select', value: baseDef, options: [...okSrc.filter(([, S]) => S.kind === 'base').map(([id, S]) => [id, S.name]), ['', 'Aucun (blanc)']] },
     ...okSrc.filter(([, S]) => S.kind === 'overlay').map(([id, S]) => ({ id: 'ov_' + id, label: S.name, type: 'check', value: settings.overlays.includes(id) })),
     { id: 'feats', label: 'Inclure mes calques visibles', type: 'check', value: true },
-    { id: 'z', label: 'Résolution (au-delà du détail natif d\'une source, ses tuiles sont agrandies)', type: 'select', options: zOpts, value: zOpts.find(o => +o[0] <= 18)?.[0] || zOpts[0][0] }],
+    { id: 'z', label: 'Résolution (au-delà du détail natif d\'une source, ses tuiles sont agrandies)', type: 'select', options: zOpts, value: zOpts[0][0] }],
     buttons: [{ label: 'Créer', value: 'ok', cls: 'pri', icon: 'check' }] });
   if (!r) return;
   const v = r.values;
