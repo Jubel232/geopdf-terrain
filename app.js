@@ -439,7 +439,7 @@ const SOURCES = {
            'https://geoappext.nrcan.gc.ca/arcgis/rest/services/BaseMaps/CBCT_TXT_3857/MapServer/tile/{z}/{y}/{x}'] },
   cadastre: { short: 'Cadastre', zc: '#c62828', name: 'Cadastre du Québec (lots)', kind: 'overlay', zmin: 15, zmax: 20, dlMax: 18, printMax: 16, dl: true, query: true,
     attr: 'Cadastre © Gouvernement du Québec', export: CAD_URL },
-  trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 20, dlMax: 13, printMax: 13, dl: true, query: true,
+  trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 20, dlMax: 13, printMax: 13, dl: true, query: true, outline: true,
     attr: 'Territoires récréatifs © Gouvernement du Québec (CC BY 4.0)', export: TRQ_URL, layers: 'show:3,4,5,6,8,11,16' },
   geod: { short: 'Géodésie', zc: '#2e7d32', name: 'Points géodésiques du Québec', kind: 'overlay', zmin: 11, zmax: 20, dlMax: 17, printMax: 15, dl: true, query: true,
     attr: 'Réseau géodésique © Gouvernement du Québec (CC BY 4.0)', export: GEOD_URL, layers: 'show:0,1,2,3,4,5,6,7,8' },
@@ -485,6 +485,19 @@ function pruneTiles() {
 function pumpTiles() {
   while (tInflight < 6 && tq.length) { const j = tq.pop(); tInflight++; loadTile(j).finally(() => { tInflight--; pumpTiles(); requestDraw(); }); }
 }
+// Contours seulement : garde les pixels où la couleur change (limites, étiquettes), remplissage très léger ailleurs
+async function outlineBitmap(blob, fillAlpha = 0.16) {
+  const bm = await createImageBitmap(blob); const w = bm.width, h = bm.height;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bm, 0, 0); bm.close?.();
+  const im = x.getImageData(0, 0, w, h), d = im.data, o = new Uint8ClampedArray(d);
+  const diff = (i, j) => Math.abs(d[i] - d[j]) + Math.abs(d[i + 1] - d[j + 1]) + Math.abs(d[i + 2] - d[j + 2]) + Math.abs(d[i + 3] - d[j + 3]) > 40;
+  for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) {
+    const i = (y * w + X) * 4; if (!d[i + 3]) continue;
+    const edge = (X > 0 && diff(i, i - 4)) || (X < w - 1 && diff(i, i + 4)) || (y > 0 && diff(i, i - 4 * w)) || (y < h - 1 && diff(i, i + 4 * w));
+    if (!edge) o[i + 3] = d[i + 3] * fillAlpha;
+  }
+  return createImageBitmap(new ImageData(o, w, h));
+}
 const loadImg = (url) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
 async function loadTile({ e, k, id, i, z, x, y }) {
   const S = SOURCES[id];
@@ -502,7 +515,7 @@ async function loadTile({ e, k, id, i, z, x, y }) {
       }
       if (!blob && S.noCors) { e.img = await loadImg(url); e.st = 'ok'; return; }
     }
-    if (blob) { e.img = await createImageBitmap(blob); e.st = 'ok'; } else e.st = 'none';
+    if (blob) { e.img = S.outline ? await outlineBitmap(blob) : await createImageBitmap(blob); e.st = 'ok'; } else e.st = 'none';
   } catch { e.st = 'err'; }
 }
 
@@ -514,9 +527,6 @@ async function renderList() {
   const bc = document.createElement('div'); bc.className = 'card';
   bc.innerHTML = `<div class="ic">${icon('globe')}</div><div class="meta"><div class="name">Carte de base</div><div class="sub">Satellite, OpenStreetMap, topo Québec/Canada, cadastre, points géodésiques · zones hors ligne · création de cartes</div></div>`;
   bc.onclick = () => openBase(); list.appendChild(bc);
-  const cc = document.createElement('div'); cc.className = 'card';
-  cc.innerHTML = `<div class="ic">${icon('download')}</div><div class="meta"><div class="name">Cartes à télécharger</div><div class="sub">Topo du Canada 1:50 000 (GeoPDF) au feuillet de ta position · liens Sépaq, Zecs, Parcs Canada</div></div>`;
-  cc.onclick = () => openCatalog(); list.appendChild(cc);
   const t = document.createElement('div'); t.className = 'section-t'; t.textContent = 'Mes cartes'; list.appendChild(t);
   if (!maps.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'Aucune carte PDF. Importe un PDF géoréférencé (GeoPDF ISO 32000 : ArcGIS, QGIS, Global Mapper, GDAL…). Il reste sur le téléphone, utilisable hors réseau.'; list.appendChild(e); }
   for (const m of maps) {
@@ -2050,7 +2060,7 @@ async function tileBitmap(id, i, z, x, y) {
     if (!r.ok) return null; blob = await r.blob();
     if (settings.cache) dbPut('tiles', { k, blob, t: Date.now() }).catch(() => {});
   }
-  return createImageBitmap(blob);
+  return SOURCES[id].outline ? outlineBitmap(blob) : createImageBitmap(blob);
 }
 const toPng = (c) => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('image illisible'))), 'image/png'));
 function tileInsidePoly(x, y, n, poly) {
