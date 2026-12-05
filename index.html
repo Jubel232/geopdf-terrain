@@ -53,7 +53,7 @@
 
   <div class="tools">
     <button id="btnLocate" class="tool" data-i="locate" title="Ma position"></button>
-    <button id="btnNorth" class="tool" title="Nord en haut"><svg viewBox="0 0 24 24" width="24" height="24" id="needle"><path d="M12 3 L15.5 12 L8.5 12 Z" fill="#c62828"/><path d="M12 21 L15.5 12 L8.5 12 Z" fill="none" stroke="#3f4650" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
+    <button id="btnNorth" class="tool" title="Nord en haut"><svg viewBox="0 0 24 24" width="24" height="24" id="needle"><path d="M12 3 L15.5 12 L8.5 12 Z" fill="#c62828"/><path d="M12 21 L15.5 12 L8.5 12 Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
     <button id="btnHeading" class="tool" data-i="heading" title="Boussole"></button>
     <button id="btnTrack" class="tool" data-i="record" title="Enregistrer une trace"></button>
     <button id="btnLayersQuick" class="tool" data-i="layers" title="Fonds et calques"></button>
@@ -124,6 +124,9 @@
       <div id="tab-bases" class="tab hidden"></div>
       <div id="tab-info" class="tab hidden"></div>
       <div id="tab-settings" class="tab hidden">
+        <label class="setting">Thème
+          <select id="setTheme"><option value="light">Clair</option><option value="dark">Sombre</option><option value="auto">Automatique</option></select>
+        </label>
         <label class="setting">Coordonnées
           <select id="setFmt"><option value="dd">Degrés décimaux</option><option value="dms">Deg. min. sec.</option><option value="proj">Projetées (E/N)</option></select>
         </label>
