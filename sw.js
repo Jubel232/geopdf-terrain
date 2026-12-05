@@ -1,11 +1,13 @@
 // Service worker : met toute l'app en cache pour un usage hors réseau
-const VERSION = 'geopdf-25a874e4cf';
+const VERSION = 'geopdf-52907a4980';
 const ASSETS = [
   './',
   './app.js',
   './guide.html',
   './guide/app-accueil.png',
   './icons/apple-touch-icon.png',
+  './icons/icon-1024-maskable.png',
+  './icons/icon-1024.png',
   './icons/icon-192.png',
   './icons/icon-512-maskable.png',
   './icons/icon-512.png',
