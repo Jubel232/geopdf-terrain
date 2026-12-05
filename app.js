@@ -1392,7 +1392,7 @@ function showQueryResult(res, lon, lat) {
   showPopup(html, btns); requestDraw();
   for (const box of $('popText').querySelectorAll('.rolebox')) {
     const l = res.lots[+box.dataset.k];
-    roleForLot(l.rings[0] || [], lon, lat).then(u => { box.innerHTML = roleHtml(u); });
+    roleForLot(l.rings[0] || [], lon, lat, l.attrs?.NO_LOT).then(u => { box.innerHTML = roleHtml(u); });
   }
   for (const a of $('popText').querySelectorAll('a.infolot')) a.addEventListener('click', () => { try { navigator.clipboard?.writeText(a.dataset.lot.replace(/\s/g, ' ')); } catch {} });
 }
@@ -1448,11 +1448,14 @@ async function roleTilesFor(b) {
   }
   return rows;
 }
-async function roleForLot(ring, lon, lat) {
+async function roleForLot(ring, lon, lat, no) {
   const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
-  const rows = await roleTilesFor([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+  const pad = 0.003; // les points du rôle peuvent tomber hors du lot : on élargit la recherche
+  const rows = await roleTilesFor([Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad]);
   if (!rows) return null;
-  let hits = rows.filter(r => pointInPoly([r[0], r[1]], ring));
+  const dn = String(no || '').replace(/\D/g, '');
+  let hits = dn ? rows.filter(r => r[15] && r[15].split('|').some(l => l.replace(/\D/g, '') === dn)) : [];
+  if (!hits.length) hits = rows.filter(r => pointInPoly([r[0], r[1]], ring));
   if (!hits.length) { // unité dont le point tombe hors du lot : la plus proche du point touché (< 40 m)
     let best = null, bd = 40; for (const r of rows) { const d = haversine(lat, lon, r[1], r[0]); if (d < bd) { bd = d; best = r; } }
     if (best) hits = [best];
@@ -1477,6 +1480,7 @@ function roleHtml(units) {
       ${u[9] ? `<tr><td>Année de construction</td><td>${u[9]}${u[10] === 'E' ? ' (estimée)' : ''}</td></tr>` : ''}
       ${u[11] ? `<tr><td>Logements</td><td>${u[11]}</td></tr>` : ''}
       ${u[12] ? `<tr><td>Matricule</td><td>${escapeHtml(u[12])}</td></tr>` : ''}
+      ${u[15] ? `<tr><td>Lots au rôle</td><td>${escapeHtml(u[15].split('|').join(', '))}</td></tr>` : ''}
       ${u[14] ? `<tr><td>Date de référence</td><td>${escapeHtml(u[14])}</td></tr>` : ''}</table>`;
   }).join('') + (units.length > 6 ? `<div class="hint">+ ${units.length - 6} autres unités (copropriété ?)</div>` : '') + '<div class="hint">Source : rôles d\'évaluation foncière, MAMH (CC BY 4.0). Noms des propriétaires non diffusés.</div>';
 }
