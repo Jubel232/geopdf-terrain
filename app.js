@@ -514,6 +514,9 @@ async function renderList() {
   const bc = document.createElement('div'); bc.className = 'card';
   bc.innerHTML = `<div class="ic">${icon('globe')}</div><div class="meta"><div class="name">Carte de base</div><div class="sub">Satellite, OpenStreetMap, topo Québec/Canada, cadastre, points géodésiques · zones hors ligne · création de cartes</div></div>`;
   bc.onclick = () => openBase(); list.appendChild(bc);
+  const cc = document.createElement('div'); cc.className = 'card';
+  cc.innerHTML = `<div class="ic">${icon('download')}</div><div class="meta"><div class="name">Cartes à télécharger</div><div class="sub">Topo du Canada 1:50 000 (GeoPDF) au feuillet de ta position · liens Sépaq, Zecs, Parcs Canada</div></div>`;
+  cc.onclick = () => openCatalog(); list.appendChild(cc);
   const t = document.createElement('div'); t.className = 'section-t'; t.textContent = 'Mes cartes'; list.appendChild(t);
   if (!maps.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'Aucune carte PDF. Importe un PDF géoréférencé (GeoPDF ISO 32000 : ArcGIS, QGIS, Global Mapper, GDAL…). Il reste sur le téléphone, utilisable hors réseau.'; list.appendChild(e); }
   for (const m of maps) {
@@ -549,7 +552,8 @@ $('fileInput').addEventListener('change', async (e) => {
 async function importFile(file) {
   busy(true, `Import de ${file.name}…`);
   try {
-    const buf = await file.arrayBuffer();
+    let buf = await file.arrayBuffer();
+    if (/\.zip$/i.test(file.name) || file.type === 'application/zip') { const z = await unzipPdf(buf); buf = z.bytes; file = { name: z.name.replace(/^.*\//, '') }; }
     let geo = null, geoErr = null;
     try { geo = await extractGeoref(buf.slice(0)); } catch (e) { geoErr = e.message; }
     const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)), ...PDF_OPTS }).promise;
@@ -2242,4 +2246,85 @@ function drawFeatsOn(ctx, toPx, W, H) {
     drawSymbol(ctx, l.symbol, x, y, l.color, l.size);
     if (settings.labels) { const dy = l.symbol === 'pin' || l.symbol === 'flag' ? -16 : 4; ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.strokeText(f.name, x + 10, y + dy); ctx.fillStyle = '#111'; ctx.fillText(f.name, x + 10, y + dy); }
   }
+}
+
+// ============================================================ Catalogue de cartes à télécharger
+// Feuillet SNRC 1:50 000 (au sud de 68° N)
+function ntsSheet(lon, lat) {
+  const W = -lon; if (lat < 40 || lat >= 68 || W < 48 || W > 144) return null;
+  const col = Math.floor((W - 48) / 8), row = Math.floor((lat - 40) / 4);
+  const series = col * 10 + row;
+  const lat0 = 40 + row * 4, W0 = 48 + col * 8;
+  const r = Math.floor(lat - lat0), c = Math.floor((W - W0) / 2);
+  const L = ['ABCD', 'HGFE', 'IJKL', 'PONM'][r][c];
+  const lat1 = lat0 + r, W1 = W0 + c * 2;
+  const r2 = Math.floor((lat - lat1) / 0.25), c2 = Math.floor((W - W1) / 0.5);
+  const N = [[1, 2, 3, 4], [8, 7, 6, 5], [9, 10, 11, 12], [16, 15, 14, 13]][r2][c2];
+  return String(series).padStart(3, '0') + L + String(N).padStart(2, '0');
+}
+const ntsDir = (s) => `https://ftp.maps.canada.ca/pub/nrcan_rncan/raster/topographic/50k/${s.slice(0, 3)}/${s[3].toLowerCase()}/${s.slice(4, 6)}/`;
+// Lecture minimale d'un ZIP : extrait le premier PDF
+async function unzipPdf(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  let eocd = -1; for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('ZIP illisible');
+  let p = dv.getUint32(eocd + 16, true); const n = dv.getUint16(eocd + 10, true);
+  for (let k = 0; k < n; k++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + elen + clen;
+    if (!/\.pdf$/i.test(name)) continue;
+    const ds = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+    const data = u8.subarray(ds, ds + csize);
+    if (method === 0) return { name, bytes: data.slice().buffer };
+    if (method !== 8 || typeof DecompressionStream === 'undefined') throw new Error('compression non prise en charge');
+    const out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+    return { name, bytes: out };
+  }
+  throw new Error('aucun PDF dans le ZIP');
+}
+async function fetchNts(sheet) {
+  busy(true, `Recherche du feuillet ${sheet}…`);
+  try {
+    const dir = ntsDir(sheet);
+    const html = await (await fetch(dir, { mode: 'cors' })).text();
+    const files = [...html.matchAll(/href="([^"]*cantopo_geopdf\.zip)"/gi)].map(m => m[1]).sort();
+    if (!files.length) { busy(false); toast(`Pas de GeoPDF CanTopo pour ${sheet} (RNCan n'en publie pas pour tous les feuillets)`, 5000); return; }
+    const url = new URL(files[files.length - 1], dir).href;
+    busy(true, `Téléchargement de ${sheet}…`);
+    const zip = await (await fetch(url, { mode: 'cors' })).arrayBuffer();
+    const { name, bytes } = await unzipPdf(zip);
+    busy(false);
+    await importFile(new File([bytes], `${sheet} ${name.replace(/^.*\//, '')}`, { type: 'application/pdf' }));
+    renderList();
+  } catch (e) {
+    busy(false);
+    const r = await form({ title: 'Téléchargement direct impossible', html: `<p>Le serveur de RNCan n'autorise pas le téléchargement direct depuis l'app (${escapeHtml(e.message)}). Ouvre le dossier du feuillet, télécharge le fichier « …cantopo_geopdf.zip », puis importe-le ici avec « Importer » (le ZIP est accepté).</p>`,
+      buttons: [{ label: 'Ouvrir le dossier ' + sheet, value: 'open', cls: 'pri', icon: 'link' }] });
+    if (r) window.open(ntsDir(sheet), '_blank');
+  }
+}
+async function openCatalog() {
+  const here = lastFix ? ntsSheet(lastFix.lon, lastFix.lat) : null;
+  const st = JSON.parse(localStorage.getItem('gpt-baseview') || 'null');
+  const there = st ? ntsSheet(st.lon, st.lat) : null;
+  const links = [
+    ['Sépaq — cartes des parcs et réserves', 'https://www.sepaq.com/fr/recherche?keys=carte'],
+    ['Réseau Zecs Québec', 'https://www.zecquebec.com/'],
+    ['Parcs Canada — cartes et GeoPDF', 'https://parcs.canada.ca/'],
+    ['RNCan — toutes les cartes topographiques (dossiers)', 'https://ftp.maps.canada.ca/pub/nrcan_rncan/raster/topographic/'],
+  ];
+  const r = await form({ title: 'Cartes à télécharger', html: `
+    <p class="hint">Cartes topographiques fédérales 1:50 000 (CanTopo, GeoPDF géoréférencé NAD83, licence du gouvernement ouvert). Numéro de feuillet SNRC, ex. 31H12.</p>
+    ${here ? `<p>Feuillet à ta position : <b>${here}</b></p>` : ''}${there && there !== here ? `<p>Feuillet au centre de la carte de base : <b>${there}</b></p>` : ''}
+    <div class="h4" style="margin-top:14px">Autres sources (ouvrent le site)</div>
+    ${links.map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener" style="display:block;margin:6px 0;color:var(--acc)">${icon('link')} ${escapeHtml(t)}</a>`).join('')}
+    <p class="hint">Un PDF ou ZIP téléchargé depuis ces sites s'importe avec « Importer ». Les cartes géoréférencées de la Sépaq sont réservées à l'app Avenza et ne peuvent pas être intégrées ici.</p>`,
+    fields: [{ id: 'sheet', label: 'Feuillet 1:50 000', value: here || there || '' }],
+    buttons: [{ label: 'Télécharger le feuillet', value: 'ok', cls: 'pri', icon: 'download' }] });
+  if (!r) return;
+  const s = r.values.sheet.toUpperCase().replace(/[^0-9A-P]/g, '');
+  const m = s.match(/^(\d{2,3})([A-P])(\d{1,2})$/);
+  if (!m) return toast('Numéro de feuillet invalide (ex. 31H12)');
+  fetchNts(m[1].padStart(3, '0') + m[2] + m[3].padStart(2, '0'));
 }
