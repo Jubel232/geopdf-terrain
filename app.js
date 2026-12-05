@@ -420,6 +420,7 @@ const confirmBox = async (msg, yes = 'Supprimer') => !!(await form({ title: msg,
 // ============================================================ Sources de tuiles (fonds et superpositions)
 const CAD_URL = 'https://geo.environnement.gouv.qc.ca/donnees/rest/services/Reference/Cadastre_allege/MapServer';
 const GEOD_URL = 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/RESEAU_GEODESIQUE_WMS/MapServer';
+const TRQ_URL = 'https://servicescarto.mffp.gouv.qc.ca/pes/rest/services/Territoire/TRQ_WMS/MapServer';
 const QC_WMTS = 'https://servicesmatriciels.mern.gouv.qc.ca/erdas-iws/ogc/wmts';
 const SOURCES = {
   osm: { short: 'OSM', zc: '#6d4c41', name: 'OpenStreetMap', group: 'Rues et sentiers', kind: 'base', zmin: 0, zmax: 19, dl: false,
@@ -436,9 +437,11 @@ const SOURCES = {
     attr: '© Ressources naturelles Canada (Licence du gouvernement ouvert)',
     urls: ['https://geoappext.nrcan.gc.ca/arcgis/rest/services/BaseMaps/CBMT_CBCT_GEOM_3857/MapServer/tile/{z}/{y}/{x}',
            'https://geoappext.nrcan.gc.ca/arcgis/rest/services/BaseMaps/CBCT_TXT_3857/MapServer/tile/{z}/{y}/{x}'] },
-  cadastre: { short: 'Cadastre', zc: '#c62828', name: 'Cadastre du Québec (lots)', kind: 'overlay', zmin: 15, zmax: 20, dlMax: 18, dl: true, query: true,
+  cadastre: { short: 'Cadastre', zc: '#c62828', name: 'Cadastre du Québec (lots)', kind: 'overlay', zmin: 15, zmax: 20, dlMax: 18, printMax: 16, dl: true, query: true,
     attr: 'Cadastre © Gouvernement du Québec', export: CAD_URL },
-  geod: { short: 'Géodésie', zc: '#2e7d32', name: 'Points géodésiques du Québec', kind: 'overlay', zmin: 11, zmax: 20, dlMax: 17, dl: true, query: true,
+  trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 20, dlMax: 13, printMax: 13, dl: true, query: true,
+    attr: 'Territoires récréatifs © Gouvernement du Québec (CC BY 4.0)', export: TRQ_URL, layers: 'show:3,4,5,6,8,11,16' },
+  geod: { short: 'Géodésie', zc: '#2e7d32', name: 'Points géodésiques du Québec', kind: 'overlay', zmin: 11, zmax: 20, dlMax: 17, printMax: 15, dl: true, query: true,
     attr: 'Réseau géodésique © Gouvernement du Québec (CC BY 4.0)', export: GEOD_URL, layers: 'show:0,1,2,3,4,5,6,7,8' },
 };
 const nUrls = (S) => (S.export ? 1 : S.urls.length);
@@ -511,7 +514,7 @@ async function renderList() {
   const bc = document.createElement('div'); bc.className = 'card';
   bc.innerHTML = `<div class="ic">${icon('globe')}</div><div class="meta"><div class="name">Carte de base</div><div class="sub">Satellite, OpenStreetMap, topo Québec/Canada, cadastre, points géodésiques · zones hors ligne · création de cartes</div></div>`;
   bc.onclick = () => openBase(); list.appendChild(bc);
-  const t = document.createElement('div'); t.className = 'section-t'; t.textContent = 'Cartes PDF'; list.appendChild(t);
+  const t = document.createElement('div'); t.className = 'section-t'; t.textContent = 'Mes cartes'; list.appendChild(t);
   if (!maps.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'Aucune carte PDF. Importe un PDF géoréférencé (GeoPDF ISO 32000 : ArcGIS, QGIS, Global Mapper, GDAL…). Il reste sur le téléphone, utilisable hors réseau.'; list.appendChild(e); }
   for (const m of maps) {
     const el = document.createElement('div'); el.className = 'card';
@@ -1358,9 +1361,10 @@ function ringsToLonLat(geom) { return (geom?.rings || []).map(r => r.map(p => [p
 async function identifyAt(lon, lat, sx, sy, force) {
   const wantCad = settings.overlays.includes('cadastre') || force;
   const wantGeod = settings.overlays.includes('geod') || force;
-  if (!wantCad && !wantGeod) return;
+  const wantTrq = settings.overlays.includes('trq') || force;
+  if (!wantCad && !wantGeod && !wantTrq) return;
   showPopup(`<div class="sub">Interrogation…</div>`, [['Fermer', hidePopup, 'close']]);
-  const res = { lots: [], pts: [], offline: false, errs: [] };
+  const res = { lots: [], pts: [], terr: [], offline: false, errs: [] };
   const online = navigator.onLine;
   // Points géodésiques : tolérance ~ 14 px
   if (wantGeod) {
@@ -1379,6 +1383,13 @@ async function identifyAt(lon, lat, sx, sy, force) {
       res.offline = true;
       for (const v of await loadVcache()) if (v.src === 'geod' && Math.hypot(v.lon - lon, v.lat - lat) < tolDeg) res.pts.push(v);
     }
+  }
+  if (wantTrq && online) {
+    try {
+      const B = viewBounds();
+      const j = await fetchJSON(`${TRQ_URL}/identify?geometry=${lon},${lat}&geometryType=esriGeometryPoint&sr=4326&layers=all:3,4,5,6,8,11,16&tolerance=0&mapExtent=${B.w},${B.s},${B.e},${B.n}&imageDisplay=${innerWidth},${innerHeight},96&returnGeometry=false&f=json`);
+      for (const r of j.results || []) res.terr.push({ layer: r.layerName, attrs: r.attributes });
+    } catch (e) { res.errs.push('territoires : ' + e.message); }
   }
   if (wantCad) {
     let done = false;
@@ -1400,6 +1411,16 @@ async function identifyAt(lon, lat, sx, sy, force) {
 function showQueryResult(res, lon, lat) {
   qHl = { rings: res.lots.flatMap(l => l.rings), pts: res.pts.filter(p => p.lon != null).map(p => [p.lon, p.lat]) };
   let html = '';
+  for (const t of res.terr) {
+    const a = t.attrs || {}; const nm = a.NOM_OFFICIEL ?? a['NOM OFFICIEL'] ?? a.Nom ?? a.NOM ?? '';
+    const isSepaq = /parc national du québec|réserve faunique|parc marin/i.test(t.layer || '');
+    const q = encodeURIComponent(nm);
+    html += `<div class="ttl">${escapeHtml(nm || t.layer)}</div><div class="sub">${escapeHtml(t.layer || '')}</div>
+      <div style="margin-top:4px">${isSepaq ? `<a href="https://www.sepaq.com/fr/recherche?keys=${q}" target="_blank" rel="noopener">${icon('link')} Page Sépaq (cartes et conditions)</a><br>` : ''}
+      ${/exploitation contr/i.test(t.layer || '') ? `<a href="https://www.zecquebec.com/" target="_blank" rel="noopener">${icon('link')} Zecs Québec (site du réseau)</a><br>` : ''}
+      <a href="https://store.avenza.com/search?q=${q}" target="_blank" rel="noopener">${icon('link')} Cartes géoréférencées publiées pour ce territoire</a></div>
+      <div class="hint">Un PDF téléchargé depuis le site du territoire s'importe avec « Importer un PDF ».</div><hr style="border:0;border-top:1px solid var(--line)">`;
+  }
   for (const p of res.pts) {
     const a = p.attrs || {}; const mat = a.MATRICULE ?? a.Matricule ?? '';
     html += `<div class="ttl">Repère ${escapeHtml(mat)}</div><div class="sub">${escapeHtml(p.layer || 'Point géodésique')}${fix && p.lon != null ? ` · à ${fmtDist(haversine(fix.lat, fix.lon, p.lat, p.lon))} de moi` : ''}</div>${attrTable(a)}`;
@@ -1784,7 +1805,7 @@ async function fillBases() {
   mk('radio', 'base', !settings.base, 'Aucun fond', '', () => { settings.base = null; saveSettings(); applyView(); }, !isBase && !settings.underPdf);
   h('Superpositions');
   for (const [id, S] of Object.entries(SOURCES)) if (S.kind === 'overlay')
-    mk('checkbox', 'ov', settings.overlays.includes(id), S.name, `Interrogeable (touche la carte) · ${id === 'cadastre' ? 'visible à partir d\'environ 1:30 000' : 'visible à partir d\'environ 1:250 000'} · sur les PDF aussi`, (e) => {
+    mk('checkbox', 'ov', settings.overlays.includes(id), S.name, `Interrogeable (touche la carte) · ${id === 'cadastre' ? 'visible à partir d\'environ 1:30 000' : id === 'trq' ? 'limites des zecs, réserves fauniques et parcs (Sépaq)' : 'visible à partir d\'environ 1:250 000'} · sur les PDF aussi`, (e) => {
       settings.overlays = e.target.checked ? [...new Set([...settings.overlays, id])] : settings.overlays.filter(x => x !== id); saveSettings(); requestDraw();
     });
   h('Hors ligne');
@@ -2027,13 +2048,75 @@ async function tileBitmap(id, i, z, x, y) {
   }
   return createImageBitmap(blob);
 }
+const toPng = (c) => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('image illisible'))), 'image/png'));
+function tileInsidePoly(x, y, n, poly) {
+  const cs = [[tLon(x, n), tLat(y, n)], [tLon(x + 1, n), tLat(y, n)], [tLon(x + 1, n), tLat(y + 1, n)], [tLon(x, n), tLat(y + 1, n)]];
+  if (!cs.every(c => pointInPoly(c, poly))) return false;
+  const w = cs[0][0], e = cs[1][0], nn = cs[0][1], ss = cs[2][1];
+  return !poly.some(p => p[0] > w && p[0] < e && p[1] > ss && p[1] < nn);
+}
+// Niveaux inférieurs : réduction des tuiles enfants, fond transparent là où il n'y a rien
+async function buildPyramid(sid, z, tiles) {
+  let level = tiles.map(([x, y]) => [x, y]), zmin = z, bytes = 0;
+  for (let zz = z - 1; zz >= Math.max(3, z - 10) && level.length > 1; zz--) {
+    const parents = [...new Map(level.map(([x, y]) => [`${x >> 1}_${y >> 1}`, [x >> 1, y >> 1]])).values()];
+    let n = 0;
+    for (const [px, py] of parents) {
+      const c = document.createElement('canvas'); c.width = c.height = 256; const ctx = c.getContext('2d');
+      let opaque = 0;
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+        const rec = await dbGet('tiles', `${sid}:0/${zz + 1}/${px * 2 + dx}/${py * 2 + dy}`);
+        if (rec) { if (rec.blob.type === 'image/jpeg') opaque++; const bm = await createImageBitmap(rec.blob); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bm, dx * 128, dy * 128, 128, 128); bm.close?.(); }
+      }
+      const blob = opaque === 4 ? await toJpeg(c) : await toPng(c); bytes += blob.size;
+      await dbPut('tiles', { k: `${sid}:0/${zz}/${px}/${py}`, blob, t: Date.now() });
+      if (++n % 20 === 0) $('busyText').textContent = `Aperçus : zoom ${zz} (${n} / ${parents.length})…`;
+    }
+    level = parents; zmin = zz;
+  }
+  return { zmin, bytes };
+}
+// Vignette centrée sur l'emprise de la carte
+async function tileMapThumb(sid, B, zmin, zmax) {
+  let z = zmax; while (z > zmin) { const a = mercPx(B.w, B.n, z), b = mercPx(B.e, B.s, z); if (Math.max(b[0] - a[0], b[1] - a[1]) <= 320) break; z--; }
+  const a = mercPx(B.w, B.n, z), b = mercPx(B.e, B.s, z), W = Math.max(1, Math.ceil(b[0] - a[0])), H = Math.max(1, Math.ceil(b[1] - a[1]));
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  for (let x = Math.floor(a[0] / 256); x <= Math.floor(b[0] / 256); x++) for (let y = Math.floor(a[1] / 256); y <= Math.floor(b[1] / 256); y++) {
+    const rec = await dbGet('tiles', `${sid}:0/${z}/${x}/${y}`); if (!rec) continue;
+    const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, x * 256 - a[0], y * 256 - a[1]); bm.close?.();
+  }
+  const s = Math.min(1, 160 / Math.max(W, H)), t = document.createElement('canvas'); t.width = Math.max(1, Math.round(W * s)); t.height = Math.max(1, Math.round(H * s));
+  t.getContext('2d').drawImage(c, 0, 0, t.width, t.height); return t.toDataURL('image/jpeg', 0.75);
+}
+// Réparation des cartes perso créées avant la transparence (bords blancs, vignette décentrée)
+async function repairTileMap(m) {
+  const sid = 'cm_' + m.id;
+  busy(true, 'Mise à niveau de la carte…');
+  try {
+    const tiles = cmTiles(m.B, m.poly, m.zmax);
+    if (m.poly) for (const [x, y] of tiles) {
+      if (tileInsidePoly(x, y, 2 ** m.zmax, m.poly)) continue;
+      const rec = await dbGet('tiles', `${sid}:0/${m.zmax}/${x}/${y}`); if (!rec) continue;
+      const bm = await createImageBitmap(rec.blob); const c = document.createElement('canvas'); c.width = c.height = 256; const ctx = c.getContext('2d'); ctx.drawImage(bm, 0, 0);
+      const ox = x * 256, oy = y * 256; const toPx = (lon, lat) => { const p = mercPx(lon, lat, m.zmax); return [p[0] - ox, p[1] - oy]; };
+      ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.beginPath(); ctx.rect(0, 0, 256, 256);
+      m.poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath(); ctx.fill('evenodd'); ctx.restore();
+      ctx.beginPath(); m.poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#1f2328'; ctx.stroke();
+      await dbPut('tiles', { k: `${sid}:0/${m.zmax}/${x}/${y}`, blob: await toPng(c), t: Date.now() });
+    }
+    for (let zz = m.zmax - 1; zz >= m.zmin; zz--) await dbDelPrefix('tiles', `${sid}:0/${zz}/`);
+    const { zmin } = await buildPyramid(sid, m.zmax, tiles);
+    m.zmin = zmin; m.thumb = await tileMapThumb(sid, m.B, zmin, m.zmax); m.v = 2;
+    await dbPut('maps', m); registerCustomSource(m); tcache.clear();
+  } finally { busy(false); }
+}
 const toJpeg = (c, q = 0.88) => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('image illisible (source bloquée ?)'))), 'image/jpeg', q));
 async function composeTile(srcs, z, x, y, poly, withFeats, cache) {
   const c = document.createElement('canvas'); c.width = c.height = 256; const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 256, 256);
   let got = 0, want = 0;
   for (const id of srcs) {
-    const S = SOURCES[id]; const zt = Math.min(z, S.zmax); if (zt < S.zmin) continue;
+    const S = SOURCES[id]; const zt = Math.min(z, S.printMax ?? S.zmax); if (zt < S.zmin) continue;
     const dz = z - zt, k = 2 ** dz, px = x >> dz, py = y >> dz, sub = 256 / k, sx = (x - (px << dz)) * sub, sy = (y - (py << dz)) * sub;
     for (let i = 0; i < nUrls(S); i++) {
       want++;
@@ -2045,15 +2128,20 @@ async function composeTile(srcs, z, x, y, poly, withFeats, cache) {
   }
   const ox = x * 256, oy = y * 256;
   const toPx = (lon, lat) => { const p = mercPx(lon, lat, z); return [p[0] - ox, p[1] - oy]; };
+  let edge = false;
   if (poly) {
-    ctx.beginPath(); ctx.rect(0, 0, 256, 256);
-    poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
-    ctx.fillStyle = '#fff'; ctx.fill('evenodd');
+    const n = 2 ** z; edge = !tileInsidePoly(x, y, n, poly);
+    if (edge) {
+      ctx.save(); ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath(); ctx.rect(0, 0, 256, 256);
+      poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
+      ctx.fill('evenodd'); ctx.restore();
+    }
     ctx.beginPath(); poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
     ctx.lineWidth = 2.5; ctx.strokeStyle = '#1f2328'; ctx.stroke();
   }
   if (withFeats) drawFeatsOn(ctx, toPx, 256, 256);
-  return { canvas: c, got, want };
+  return { canvas: c, got, want, edge };
 }
 async function buildCustomMap({ name, B, poly, z, srcs, withFeats }) {
   const id = uid(), sid = 'cm_' + id;
@@ -2063,31 +2151,14 @@ async function buildCustomMap({ name, B, poly, z, srcs, withFeats }) {
   const jobs = tiles.slice();
   const work = async () => { while (jobs.length) { const [x, y] = jobs.shift();
     const t = await composeTile(srcs, z, x, y, poly, withFeats, cache); got += t.got; want += t.want;
-    const blob = await toJpeg(t.canvas); bytes += blob.size;
+    const blob = t.edge ? await toPng(t.canvas) : await toJpeg(t.canvas); bytes += blob.size;
     await dbPut('tiles', { k: `${sid}:0/${z}/${x}/${y}`, blob, t: Date.now() });
     if (++done % 10 === 0) $('busyText').textContent = `Carte : ${done} / ${tiles.length} tuiles (zoom ${z})…`; } };
   await Promise.all(Array.from({ length: 4 }, work));
   if (want && !got) { await dbDelPrefix('tiles', sid + ':'); throw new Error('aucune tuile source disponible (hors ligne ou service bloqué)'); }
-  let level = tiles.map(([x, y]) => [x, y]), zmin = z;
-  for (let zz = z - 1; zz >= Math.max(3, z - 10) && level.length > 1; zz--) {
-    const parents = [...new Map(level.map(([x, y]) => [`${x >> 1}_${y >> 1}`, [x >> 1, y >> 1]])).values()];
-    let n = 0;
-    for (const [px, py] of parents) {
-      const c = document.createElement('canvas'); c.width = c.height = 256; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 256, 256);
-      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-        const rec = await dbGet('tiles', `${sid}:0/${zz + 1}/${px * 2 + dx}/${py * 2 + dy}`);
-        if (rec) { const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, dx * 128, dy * 128, 128, 128); bm.close?.(); }
-      }
-      const blob = await toJpeg(c); bytes += blob.size;
-      await dbPut('tiles', { k: `${sid}:0/${zz}/${px}/${py}`, blob, t: Date.now() });
-      if (++n % 20 === 0) $('busyText').textContent = `Aperçus : zoom ${zz} (${n} / ${parents.length})…`;
-    }
-    level = parents; zmin = zz;
-  }
-  const top = await dbGet('tiles', `${sid}:0/${zmin}/${level[0][0]}/${level[0][1]}`);
-  let thumb = '';
-  if (top) { const bm = await createImageBitmap(top.blob); const c = document.createElement('canvas'); c.width = c.height = 128; c.getContext('2d').drawImage(bm, 0, 0, 128, 128); thumb = c.toDataURL('image/jpeg', 0.7); }
-  const meta = { id, name, kind: 'tiles', B, poly, zmin, zmax: z, srcs, withFeats, size: bytes, count: done, added: Date.now(), thumb,
+  const { zmin, bytes: pb } = await buildPyramid(sid, z, tiles); bytes += pb;
+  const thumb = await tileMapThumb(sid, B, zmin, z);
+  const meta = { id, v: 2, name, kind: 'tiles', B, poly, zmin, zmax: z, srcs, withFeats, size: bytes, count: done, added: Date.now(), thumb,
     attr: [...new Set(srcs.map(s => SOURCES[s]?.attr))].join(' · '), geo: { crs: { name: 'Web Mercator (tuiles)' } } };
   await dbPut('maps', meta); registerCustomSource(meta);
   busy(false);
@@ -2096,7 +2167,8 @@ async function buildCustomMap({ name, B, poly, z, srcs, withFeats }) {
   if (rr?.action === 'open') { closeMap(); openTileMap(meta); }
   if (rr?.action === 'share') exportTileMapPdf(meta);
 }
-function openTileMap(m) {
+async function openTileMap(m) {
+  if (m.v !== 2) await repairTileMap(m);
   registerCustomSource(m);
   showMapView(m.name, true);
   cur = null; G = null; frame = mercFrame(); frame.baseOverride = 'cm_' + m.id; frame.tileMap = m; frameGen++;
