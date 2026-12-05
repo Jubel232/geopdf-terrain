@@ -1,10 +1,10 @@
-// GeoPDF Terrain v2 — PDF géoréférencés, fonds de carte, calques, traces, mesure, hors ligne
+// Groma v2 — PDF géoréférencés, fonds de carte, calques, traces, mesure, hors ligne
 import * as pdfjsLib from './lib/pdf.min.mjs';
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '3.0';
+const APP_VERSION = '3.1';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -439,8 +439,8 @@ const SOURCES = {
            'https://geoappext.nrcan.gc.ca/arcgis/rest/services/BaseMaps/CBCT_TXT_3857/MapServer/tile/{z}/{y}/{x}'] },
   cadastre: { short: 'Cadastre', zc: '#c62828', name: 'Cadastre du Québec (lots)', kind: 'overlay', zmin: 15, zmax: 20, dlMax: 18, printMax: 16, dl: true, query: true,
     attr: 'Cadastre © Gouvernement du Québec', export: CAD_URL },
-  trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 20, dlMax: 13, printMax: 13, dl: true, query: true, outline: true,
-    attr: 'Territoires récréatifs © Gouvernement du Québec (CC BY 4.0)', export: TRQ_URL, layers: 'show:3,4,5,6,8,11,16' },
+  trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 11, dlMax: 11, printMax: 11, dl: true, query: true, vector: true,
+    attr: 'Territoires récréatifs © Gouvernement du Québec (CC BY 4.0)', urls: [''] },
   geod: { short: 'Géodésie', zc: '#2e7d32', name: 'Points géodésiques du Québec', kind: 'overlay', zmin: 11, zmax: 20, dlMax: 17, printMax: 15, dl: true, query: true,
     attr: 'Réseau géodésique © Gouvernement du Québec (CC BY 4.0)', export: GEOD_URL, layers: 'show:0,1,2,3,4,5,6,7,8' },
 };
@@ -448,6 +448,7 @@ const nUrls = (S) => (S.export ? 1 : S.urls.length);
 const tLon = (x, n) => (x / n) * 360 - 180;
 const tLat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * R2D;
 function tileUrl(S, i, z, x, y) {
+  if (S.vector) return trqUrl(z, x, y);
   if (S.export) {
     const R = 20037508.342789244, size = (2 * R) / 2 ** z;
     const minx = -R + x * size, maxy = R - y * size;
@@ -899,7 +900,7 @@ function drawTiles() {
   if (baseId || ovs.length) {
     const B = viewBounds(), zi = idealZoom();
     if (baseId) drawSource((frame.type === 'base' ? over : under).getContext('2d'), baseId, B, zi, dpr, attr);
-    for (const id of ovs) drawSource(over.getContext('2d'), id, B, zi, dpr, attr);
+    for (const id of ovs) { if (SOURCES[id].vector) { attr.push(SOURCES[id].attr); continue; } drawSource(over.getContext('2d'), id, B, zi, dpr, attr); }
   }
   $('attrib').textContent = [...new Set(attr.flatMap(a => String(a).split(' · ')))].join(' · ');
 }
@@ -1094,6 +1095,7 @@ function draw() {
   const vis = new Set(layers.filter(l => l.visible).map(l => l.id));
   const W = innerWidth, H = innerHeight;
   const pts = [];
+  try { drawTrq(ctx); } catch (e) { console.warn(e); }
   // Polygones puis lignes
   for (const pass of ['polygon', 'line']) for (const f of feats) {
     if (f.geom !== pass || !vis.has(f.layerId) || f.coords.length < 2) continue;
@@ -1281,6 +1283,7 @@ function distSeg(p, a, b) {
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 }
 function tapAt(sx, sy) {
+  if (!$('popup').classList.contains('hidden')) { hidePopup(); return; }
   if (!geoOK() || edit) return;
   $('addMenu').classList.add('hidden');
   const vis = new Set(layers.filter(l => l.visible).map(l => l.id));
@@ -1548,6 +1551,116 @@ function roleHtml(units) {
   }).join('') + (units.length > 6 ? `<div class="hint">+ ${units.length - 6} autres unités (copropriété ?)</div>` : '') + '<div class="hint">Source : rôles d\'évaluation foncière, MAMH (CC BY 4.0). Noms des propriétaires non diffusés.</div>';
 }
 
+// ============================================================ Zecs, réserves fauniques et parcs : vecteurs dessinés dans l'app (une étiquette par territoire)
+const TRQ_TYPES = { 3: ['Parc marin', '#0277bd'], 4: ['Parc national du Canada', '#ad1457'], 5: ['Parc national du Québec', '#6a1b9a'], 6: ['Parc régional', '#00897b'],
+  8: ['Pourvoirie à droits exclusifs', '#6d4c41'], 11: ['Réserve faunique', '#e65100'], 16: ['Zec', '#2e7d32'] };
+const trqMem = new Map();
+function trqUrl(z, x, y) {
+  const n = 2 ** z, w = tLon(x, n), e = tLon(x + 1, n), nn = tLat(y, n), s = tLat(y + 1, n);
+  const env = encodeURIComponent(JSON.stringify({ xmin: w, ymin: s, xmax: e, ymax: nn, spatialReference: { wkid: 4326 } }));
+  const off = (e - w) / 400;
+  return `${TRQ_URL}/identify?geometry=${env}&geometryType=esriGeometryEnvelope&sr=4326&layers=all:${Object.keys(TRQ_TYPES).join(',')}&tolerance=0&mapExtent=${w},${s},${e},${nn}&imageDisplay=256,256,96&returnGeometry=true&maxAllowableOffset=${off}&geometryPrecision=5&f=json`;
+}
+function parseTrq(j) {
+  const out = [];
+  for (const r of j.results || []) {
+    const a = r.attributes || {}; const rings = (r.geometry?.rings || []).map(rg => rg.map(p => [p[0], p[1]]));
+    if (!rings.length) continue;
+    out.push({ id: `${r.layerId}:${a.OBJECTID ?? a.ESRI_OID ?? a.ID ?? a.NOM_OFFICIEL}`, l: r.layerId, name: a.NOM_OFFICIEL ?? a['NOM OFFICIEL'] ?? '', rings });
+  }
+  return out;
+}
+function trqTile(z, x, y) {
+  const k = `trq:0/${z}/${x}/${y}`;
+  let e = trqMem.get(k); if (e) return e;
+  e = { st: 'load', feats: [] }; trqMem.set(k, e);
+  if (trqMem.size > 400) trqMem.delete(trqMem.keys().next().value);
+  (async () => {
+    try {
+      let blob = (await dbGet('tiles', k))?.blob;
+      if (!blob && navigator.onLine) {
+        const r = await fetch(trqUrl(z, x, y), { mode: 'cors' });
+        if (r.ok) { blob = await r.blob(); if (settings.cache) dbPut('tiles', { k, blob, t: Date.now() }).catch(() => {}); }
+      }
+      e.feats = blob ? parseTrq(JSON.parse(await blob.text())) : []; e.st = blob ? 'ok' : 'none';
+    } catch { e.st = 'err'; }
+    trqLabelsDirty = true; requestDraw();
+  })();
+  return e;
+}
+const trqZoom = () => Math.max(5, Math.min(11, Math.round(idealZoom()) - 2));
+function trqVisible() {
+  if (!settings.overlays.includes('trq') || !geoOK()) return [];
+  let z = trqZoom(), r; const B = viewBounds();
+  for (;;) { r = tileRange(B, z); if ((r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) <= 24 || z <= 5) break; z--; }
+  const seen = new Map();
+  for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++) {
+    let t = trqTile(z, x, y);
+    if (t.st !== 'ok') for (let k = 1; k <= 3 && t.st !== 'ok'; k++) { const p = trqMem.get(`trq:0/${z - k}/${x >> k}/${y >> k}`); if (p) t = p; }
+    for (const f of t.feats) if (!seen.has(f.id)) seen.set(f.id, f);
+  }
+  return [...seen.values()];
+}
+let trqLabels = [], trqLabelsDirty = true, trqLabelTimer = null, trqViewKey = '';
+function drawTrq(ctx) {
+  const fs = trqVisible(); if (!fs.length) return;
+  for (const f of fs) {
+    const [, col] = TRQ_TYPES[f.l] || ['', '#455a64'];
+    ctx.beginPath();
+    for (const ring of f.rings) ring.forEach((p, i) => { const s = w2s(p[0], p[1]); i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]); });
+    ctx.globalAlpha = 0.08; ctx.fillStyle = col; ctx.fill('evenodd'); ctx.globalAlpha = 1;
+    ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.stroke();
+    ctx.lineWidth = 1.8; ctx.strokeStyle = col; ctx.stroke();
+  }
+  const vk = `${view.tx | 0},${view.ty | 0},${view.z ?? view.s},${view.rot}`;
+  if (vk !== trqViewKey) { trqViewKey = vk; trqLabelsDirty = true; }
+  if (trqLabelsDirty) { trqLabelsDirty = false; clearTimeout(trqLabelTimer); trqLabelTimer = setTimeout(() => { trqLabels = placeTrqLabels(trqVisible()); requestDraw(); }, gesture.active ? 400 : 150); }
+  ctx.font = '600 12.5px -apple-system,Roboto,sans-serif'; ctx.textAlign = 'center';
+  for (const L of trqLabels) {
+    const [x, y] = w2s(L.lon, L.lat);
+    ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.strokeText(L.name, x, y); ctx.fillStyle = L.col; ctx.fillText(L.name, x, y);
+    ctx.font = '500 10px -apple-system,Roboto,sans-serif'; ctx.strokeText(L.type, x, y + 13); ctx.fillText(L.type, x, y + 13); ctx.font = '600 12.5px -apple-system,Roboto,sans-serif';
+  }
+  ctx.textAlign = 'start';
+}
+// Une étiquette par territoire, au centre de sa partie visible
+function placeTrqLabels(fs) {
+  const W = innerWidth, top = $('topBar').getBoundingClientRect().bottom + 20, bot = $('infoPanel').getBoundingClientRect().top - 20, step = 22;
+  const out = [];
+  for (const f of fs) {
+    const rings = f.rings.map(r => r.map(p => w2s(p[0], p[1])));
+    let sx = 0, sy = 0, n = 0; const pts = [];
+    for (let y = top; y < bot; y += step) for (let x = 20; x < W - 20; x += step) {
+      let inside = false; for (const r of rings) if (pointInPoly([x, y], r)) inside = !inside;
+      if (inside) { sx += x; sy += y; n++; pts.push([x, y]); }
+    }
+    if (n < 3) continue;
+    const cx = sx / n, cy = sy / n; let best = pts[0], bd = 1e18;
+    for (const p of pts) { const d = (p[0] - cx) ** 2 + (p[1] - cy) ** 2; if (d < bd) { bd = d; best = p; } }
+    if (out.some(o => Math.abs(o.sx - best[0]) < 110 && Math.abs(o.sy - best[1]) < 34)) continue;
+    const [lon, lat] = s2w(best[0], best[1]);
+    const [type, col] = TRQ_TYPES[f.l] || ['', '#455a64'];
+    out.push({ lon, lat, sx: best[0], sy: best[1], name: f.name, type, col, n });
+  }
+  return out;
+}
+function trqDrawOn(ctx, toPx, z, x0, y0, x1, y1) { // pour les cartes perso
+  const zt = Math.max(5, Math.min(11, z - 2)), k = 2 ** (z - zt);
+  const seen = new Map();
+  for (let x = Math.floor(x0 / k); x <= Math.floor(x1 / k); x++) for (let y = Math.floor(y0 / k); y <= Math.floor(y1 / k); y++) {
+    const t = trqMem.get(`trq:0/${zt}/${x}/${y}`); if (t) for (const f of t.feats) seen.set(f.id, f);
+  }
+  for (const f of seen.values()) {
+    const [, col] = TRQ_TYPES[f.l] || ['', '#455a64'];
+    ctx.beginPath(); for (const ring of f.rings) ring.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+    ctx.globalAlpha = 0.08; ctx.fillStyle = col; ctx.fill('evenodd'); ctx.globalAlpha = 1; ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke();
+  }
+}
+async function trqPreload(z, x, y) { // charge une tuile vecteur et attend
+  const t = trqTile(z, x, y); for (let i = 0; i < 100 && t.st === 'load'; i++) await new Promise(r => setTimeout(r, 50)); return t;
+}
+window._trqDbg = () => trqLabels.map(l => l.name);
+
 // ============================================================ Feuille : onglets
 let curTab = 'layers';
 function openSheet(tab) { curTab = tab || curTab; $('sheet').classList.remove('hidden'); showTab(curTab); }
@@ -1703,7 +1816,7 @@ function toKML(ls, fs, title) {
   return k + '</Document></kml>\n';
 }
 function toGPX(fs) {
-  let g = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="GeoPDF Terrain" xmlns="http://www.topografix.com/GPX/1/1">\n`;
+  let g = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Groma" xmlns="http://www.topografix.com/GPX/1/1">\n`;
   for (const f of fs.filter(f => f.geom === 'point')) { const p = f.coords[0]; g += ` <wpt lat="${p[1].toFixed(8)}" lon="${p[0].toFixed(8)}">${p[2] != null ? `<ele>${p[2].toFixed(2)}</ele>` : ''}${p[3] ? `<time>${iso(p[3])}</time>` : ''}<name>${xmlEsc(f.name)}</name>${f.note ? `<desc>${xmlEsc(f.note)}</desc>` : ''}</wpt>\n`; }
   for (const f of fs.filter(f => f.geom !== 'point')) {
     const c = f.geom === 'polygon' ? [...f.coords, f.coords[0]] : f.coords;
@@ -1990,7 +2103,7 @@ function fillSettings() {
   $('setFmt').value = settings.fmt; $('setDecl').value = settings.decl; $('setRot').checked = settings.rot;
   $('setLabels').checked = settings.labels; $('setCache').checked = settings.cache;
   $('setTheme').value = settings.theme || 'light';
-  $('verInfo').textContent = 'GeoPDF Terrain v' + APP_VERSION;
+  $('verInfo').textContent = 'Groma v' + APP_VERSION;
 }
 $('setTheme').onchange = (e) => { settings.theme = e.target.value; saveSettings(); applyTheme(); };
 $('setFmt').onchange = (e) => { settings.fmt = e.target.value; saveSettings(); requestDraw(); };
@@ -2130,7 +2243,10 @@ async function composeTile(srcs, z, x, y, poly, withFeats, cache) {
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 256, 256);
   let got = 0, want = 0;
   for (const id of srcs) {
-    const S = SOURCES[id]; const zt = Math.min(z, S.printMax ?? S.zmax); if (zt < S.zmin) continue;
+    const S = SOURCES[id];
+    if (S.vector) { const zv = Math.max(5, Math.min(11, z - 2)), kk = 2 ** Math.max(0, z - zv); want++; const t = await trqPreload(zv, x >> Math.max(0, z - zv), y >> Math.max(0, z - zv)); if (t.st === 'ok') got++;
+      const ox = x * 256, oy = y * 256; trqDrawOn(ctx, (lon, lat) => { const p = mercPx(lon, lat, z); return [p[0] - ox, p[1] - oy]; }, z, x, y, x, y); continue; }
+    const zt = Math.min(z, S.printMax ?? S.zmax); if (zt < S.zmin) continue;
     const dz = z - zt, k = 2 ** dz, px = x >> dz, py = y >> dz, sub = 256 / k, sx = (x - (px << dz)) * sub, sy = (y - (py << dz)) * sub;
     for (let i = 0; i < nUrls(S); i++) {
       want++;
@@ -2235,7 +2351,7 @@ async function exportTileMapPdf(m) {
     const gcs = cx.obj({ Type: 'PROJCS', EPSG: 3857, WKT: PDFLib.PDFString.of(WKT_3857) });
     const measure = cx.obj({ Type: 'Measure', Subtype: 'GEO', Bounds: [0, 0, 0, 1, 1, 1, 1, 0], LPTS: [0, 0, 0, 1, 1, 1, 1, 0], GPTS: [latB, lonL, latT, lonL, latT, lonR, latB, lonR], GCS: gcs, PDU: ['M', 'SQM', 'DEG'] });
     page.node.set(PDFName.of('VP'), cx.obj([cx.obj({ Type: 'Viewport', Name: PDFLib.PDFString.of('Carte'), BBox: [ix, iy, ix + iw, iy + ih], Measure: measure })]));
-    doc.setTitle(m.name); doc.setProducer('GeoPDF Terrain');
+    doc.setTitle(m.name); doc.setProducer('Groma');
     const bytes = await doc.save();
     busy(false);
     shareBlob(m.name.replace(/[^\p{L}\p{N} ._-]/gu, '_') + '.pdf', new Blob([bytes], { type: 'application/pdf' }));

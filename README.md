@@ -1,4 +1,4 @@
-# GeoPDF Terrain
+# Groma
 
 Application web installable (PWA) pour le terrain, dans l'esprit d'Avenza Maps : cartes PDF géoréférencées, fonds de carte, position GNSS, calques, traces, mesure, cadastre et points géodésiques du Québec, le tout utilisable hors réseau.
 

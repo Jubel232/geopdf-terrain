@@ -1,7 +1,7 @@
 {
-  "name": "GeoPDF Terrain",
-  "short_name": "GeoPDF",
-  "description": "Cartes PDF géoréférencées hors ligne avec position GNSS",
+  "name": "Groma",
+  "short_name": "Groma",
+  "description": "Cartes de terrain hors ligne : PDF géoréférencés, fonds de carte, cadastre, calques et GNSS",
   "lang": "fr-CA",
   "start_url": "./",
   "scope": "./",

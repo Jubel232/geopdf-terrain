@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Installer Groma – iPhone et Android</title>
+<link rel="icon" href="icons/icon-192.png">
+<style>
+:root{--ink:#1f2328;--mut:#5f6b76;--line:#e3e6ea;--bg:#f4f5f7;--acc:#0f4a4a;--red:#db1a32;--ios:#007aff;--and:#1a73e8}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:linear-gradient(160deg,#0e343a,#16544a);color:#fff;padding:28px 20px 22px;text-align:center}
+header img{width:84px;height:84px;border-radius:19px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+header h1{margin:12px 0 2px;font-size:26px}
+header p{margin:0;opacity:.85;font-size:14.5px}
+.link{display:inline-block;margin-top:14px;background:#fff;color:var(--acc);font-weight:700;padding:10px 16px;border-radius:12px;text-decoration:none;font-size:15px;word-break:break-all}
+nav{display:flex;gap:8px;padding:14px 16px 0;position:sticky;top:0;background:var(--bg);z-index:2}
+nav a{flex:1;text-align:center;padding:11px;border-radius:12px;background:#fff;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600}
+main{max-width:640px;margin:0 auto;padding:6px 16px 40px}
+h2{font-size:21px;margin:28px 0 4px;display:flex;align-items:center;gap:10px;scroll-margin-top:70px}
+h2 .tag{font-size:12px;font-weight:700;color:#fff;padding:3px 9px;border-radius:20px}
+.req{color:var(--mut);font-size:14px;margin:0 0 10px}
+.step{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0;break-inside:avoid;page-break-inside:avoid}
+.step h3{margin:0 0 6px;font-size:16.5px;display:flex;gap:10px;align-items:center}
+.num{flex:none;width:28px;height:28px;border-radius:50%;background:var(--acc);color:#fff;display:grid;place-items:center;font-size:14px}
+.step p{margin:4px 0 0;color:#333;font-size:15px}
+.note{background:#fff8e6;border:1px solid #f1dca4;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}
+b.k{background:#eef1f4;border:1px solid #d9dee4;border-radius:6px;padding:0 6px;font-weight:600;white-space:nowrap}
+/* maquettes d'écran */
+.phone{width:250px;margin:14px auto 2px;border:9px solid #1d1f22;border-radius:34px;background:#fff;overflow:hidden;position:relative;box-shadow:0 8px 24px rgba(0,0,0,.15);font-size:12px;color:#111}
+.phone .scr{height:390px;position:relative;background:#f2f2f7;overflow:hidden}
+.phone.and{border-radius:26px}
+.phone.and .scr{background:#f8f9fa}
+.sb{height:22px;display:flex;justify-content:space-between;padding:4px 16px 0;font-weight:600;font-size:11px}
+.url{margin:6px 10px;background:#e3e3e8;border-radius:10px;padding:6px 10px;color:#333;text-align:center;font-size:11.5px}
+.and .url{background:#eceff1;border-radius:20px;text-align:left}
+.page{margin:6px 10px;height:180px;border-radius:8px;background:#fff;border:1px solid #e5e5ea;padding:10px}
+.page .t{font-weight:700;font-size:13px}
+.page .c{margin-top:8px;height:46px;border-radius:8px;background:#f3f4f6;border:1px solid #e5e7eb}
+.bbar{position:absolute;left:0;right:0;bottom:0;height:46px;background:rgba(249,249,249,.97);border-top:1px solid #d1d1d6;display:flex;justify-content:space-around;align-items:center;color:var(--ios)}
+.bbar span{width:30px;height:30px;display:grid;place-items:center;border-radius:8px}
+.hl{outline:3px solid var(--red);outline-offset:2px;border-radius:9px;animation:pulse 1.4s infinite}
+@keyframes pulse{50%{outline-color:rgba(219,26,50,.35)}}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:14px 14px 0 0;box-shadow:0 -4px 16px rgba(0,0,0,.15);padding:8px 10px 12px}
+.sheet .grab{width:36px;height:4px;border-radius:2px;background:#c7c7cc;margin:0 auto 8px}
+.sheet .row{display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border-radius:9px;background:#f2f2f7;margin-top:6px;font-size:12px}
+.sheet .row svg{color:#333}
+.menu{position:absolute;top:56px;right:8px;width:178px;background:#fff;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.22);padding:4px 0;font-size:11.5px}
+.menu div{padding:8px 12px;display:flex;gap:8px;align-items:center}
+.menu div.hl{margin:2px 4px;outline-offset:0}
+.dlg{position:absolute;left:14px;right:14px;top:110px;background:#fff;border-radius:18px;padding:14px;box-shadow:0 8px 28px rgba(0,0,0,.25);font-size:12px}
+.dlg .ttl{font-weight:600;font-size:14px;margin-bottom:8px}
+.dlg .app{display:flex;gap:10px;align-items:center}
+.dlg .app img{width:40px;height:40px;border-radius:10px}
+.dlg .btns{display:flex;justify-content:flex-end;gap:14px;margin-top:14px;font-weight:600;color:var(--and)}
+.dlg .btns span{padding:4px 8px}
+.ihdr{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f9f9f9;border-bottom:1px solid #ddd;font-size:12.5px}
+.ihdr .b{color:var(--ios);font-weight:600;padding:2px 6px}
+.home{background:linear-gradient(170deg,#3b6c8f,#7b5a92);height:390px;padding:30px 16px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px 8px;align-content:start}
+.home div{text-align:center;color:#fff;font-size:10px}
+.home i{display:block;width:46px;height:46px;border-radius:11px;margin:0 auto 4px;background:rgba(255,255,255,.25)}
+.home img{display:block;width:46px;height:46px;border-radius:11px;margin:0 auto 4px}
+.cap{text-align:center;color:var(--mut);font-size:12.5px;margin-top:6px}
+.shot{display:block;width:230px;margin:12px auto 0;border-radius:22px;border:8px solid #1d1f22;box-shadow:0 8px 24px rgba(0,0,0,.15)}
+footer{color:var(--mut);font-size:13px;text-align:center;padding:10px 16px 30px}
+ul.tips{padding-left:20px;margin:6px 0}
+ul.tips li{margin:4px 0}
+@media print{nav{display:none}.phone,.shot{box-shadow:none}.hl{animation:none}header{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:#fff}h2{break-before:auto}#android{break-before:page}}
+</style>
+</head>
+<body>
+<header>
+  <img src="icons/icon-192.png" alt="Logo Groma">
+  <h1>Installer Groma</h1>
+  <p>Cartes de terrain hors ligne · PDF géoréférencés · GNSS</p>
+  <a class="link" href="https://jubel232.github.io/geopdf-terrain/">jubel232.github.io/geopdf-terrain</a>
+</header>
+<nav><a href="#iphone">iPhone</a><a href="#android">Android</a></nav>
+<main>
+<p style="margin-top:16px">Groma s'installe directement depuis son lien, sans passer par l'App Store ni le Play Store. Une fois ajoutée à l'écran d'accueil, elle s'ouvre comme une vraie app, plein écran, et fonctionne sans réseau.</p>
+
+<!-- ================= iPhone ================= -->
+<h2 id="iphone">iPhone <span class="tag" style="background:var(--ios)">Safari</span></h2>
+<p class="req">Utilise Safari (fonctionne aussi dans Chrome sur iOS 16.4 et plus).</p>
+
+<div class="step">
+  <h3><span class="num">1</span>Ouvre le lien dans Safari</h3>
+  <p>Touche le lien en haut de cette page, ou tape <b class="k">jubel232.github.io/geopdf-terrain</b> dans la barre d'adresse. Attends que la page Groma s'affiche.</p>
+  <div class="phone"><div class="scr">
+    <div class="sb"><span>9:41</span><span>●●● 5G</span></div>
+    <div class="page"><div class="t">Groma</div><div class="c"></div><div class="c"></div></div>
+    <div class="url" style="position:absolute;bottom:52px;left:0;right:0">jubel232.github.io</div>
+    <div class="bbar"><span>‹</span><span>›</span><span class="hl"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v8h14v-8"/></svg></span><span>▢</span><span>⋯</span></div>
+  </div></div>
+</div>
+
+<div class="step">
+  <h3><span class="num">2</span>Touche le bouton Partager</h3>
+  <p>C'est le carré avec une flèche vers le haut, dans la barre du bas (en haut à droite sur iPad).</p>
+  <div class="note">Sur iOS 26, si tu ne vois pas ce bouton, touche d'abord <b class="k">⋯</b> à droite de l'adresse, puis <b class="k">Partager</b>.</div>
+</div>
+
+<div class="step">
+  <h3><span class="num">3</span>Choisis « Sur l'écran d'accueil »</h3>
+  <p>Fais défiler la liste vers le bas, puis touche <b class="k">Sur l'écran d'accueil</b>.</p>
+  <div class="phone"><div class="scr">
+    <div class="sb"><span>9:41</span><span>●●● 5G</span></div>
+    <div class="page" style="opacity:.5"><div class="t">Groma</div></div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <div style="display:flex;gap:8px;align-items:center;padding:0 4px 4px"><img src="icons/icon-192.png" width="30" height="30" style="border-radius:7px"><div><b>Groma</b><br><span style="color:#888;font-size:10.5px">jubel232.github.io</span></div></div>
+      <div class="row">Copier <span>⧉</span></div>
+      <div class="row">Ajouter aux favoris <span>☆</span></div>
+      <div class="row hl"><b>Sur l'écran d'accueil</b> <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg></div>
+      <div class="row">Imprimer <span>⎙</span></div>
+    </div>
+  </div></div>
+</div>
+
+<div class="step">
+  <h3><span class="num">4</span>Touche « Ajouter »</h3>
+  <p>Le nom « Groma » est déjà rempli. Si l'option <b class="k">Ouvrir comme app web</b> apparaît, laisse-la activée. Touche <b class="k">Ajouter</b> en haut à droite.</p>
+  <div class="phone"><div class="scr" style="background:#f2f2f7">
+    <div class="sb"><span>9:41</span><span>●●● 5G</span></div>
+    <div class="ihdr"><span class="b">Annuler</span><b>Sur l'écran d'accueil</b><span class="b hl">Ajouter</span></div>
+    <div style="margin:14px 10px;background:#fff;border-radius:10px;padding:10px;display:flex;gap:10px;align-items:center">
+      <img src="icons/icon-192.png" width="52" height="52" style="border-radius:12px">
+      <div style="flex:1"><div style="border-bottom:1px solid #ddd;padding-bottom:4px">Groma</div><div style="color:#888;font-size:10.5px;margin-top:4px">jubel232.github.io</div></div>
+    </div>
+    <div style="margin:0 10px;background:#fff;border-radius:10px;padding:10px;display:flex;justify-content:space-between;align-items:center">Ouvrir comme app web <span style="width:38px;height:22px;border-radius:11px;background:#34c759;display:inline-block;position:relative"><i style="position:absolute;right:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#fff"></i></span></div>
+  </div></div>
+</div>
+
+<div class="step">
+  <h3><span class="num">5</span>Ouvre Groma depuis l'icône</h3>
+  <p>L'icône est maintenant sur ton écran d'accueil. Ouvre toujours l'app par cette icône, pas par Safari : tes cartes et calques sont rattachés à l'app installée.</p>
+  <div class="phone"><div class="home">
+    <div><i></i>Photos</div><div><i></i>Météo</div><div><i></i>Notes</div><div><i></i>Plans</div>
+    <div><i></i>Réglages</div><div><img src="icons/icon-192.png" class="hl" alt="">Groma</div><div><i></i>Caméra</div><div><i></i>Horloge</div>
+  </div></div>
+</div>
+
+<div class="step">
+  <h3><span class="num">6</span>Autorise la position</h3>
+  <p>À la première utilisation du GPS, choisis <b class="k">Autoriser lorsque l'app est active</b>. Vérifie aussi que <b class="k">Position exacte</b> est activée.</p>
+  <div class="note">Si tu as refusé par erreur : Réglages › Confidentialité et sécurité › Service de localisation › Sites Web Safari › <b>Lorsque l'app est active</b>.</div>
+</div>
+
+<!-- ================= Android ================= -->
+<h2 id="android">Android <span class="tag" style="background:var(--and)">Chrome</span></h2>
+<p class="req">Utilise Chrome (Samsung Internet fonctionne aussi, voir la note à l'étape 3).</p>
+
+<div class="step">
+  <h3><span class="num">1</span>Ouvre le lien dans Chrome</h3>
+  <p>Touche le lien en haut de cette page, ou tape <b class="k">jubel232.github.io/geopdf-terrain</b> dans la barre d'adresse.</p>
+</div>
+
+<div class="step">
+  <h3><span class="num">2</span>Ouvre le menu ⋮</h3>
+  <p>Touche les trois points verticaux en haut à droite. Chrome peut aussi afficher directement une bannière <b class="k">Installer l'application</b> en bas : touche-la, et passe à l'étape 4.</p>
+</div>
+
+<div class="step">
+  <h3><span class="num">3</span>Touche « Ajouter à l'écran d'accueil »</h3>
+  <p>Dans le menu, choisis <b class="k">Ajouter à l'écran d'accueil</b> (ou <b class="k">Installer l'application</b>, selon la version), puis <b class="k">Installer</b>.</p>
+  <div class="phone and"><div class="scr">
+    <div class="sb"><span>9:41</span><span>▾ ▮</span></div>
+    <div class="url" style="display:flex;justify-content:space-between"><span>jubel232.github.io</span><span class="hl" style="padding:0 6px;font-weight:700">⋮</span></div>
+    <div class="page" style="opacity:.5"><div class="t">Groma</div><div class="c"></div></div>
+    <div class="menu">
+      <div>Nouvel onglet</div><div>Historique</div><div>Téléchargements</div><div>Partager…</div>
+      <div class="hl"><b>Ajouter à l'écran d'accueil</b></div><div>Paramètres</div>
+    </div>
+  </div></div>
+  <div class="note"><b>Samsung Internet :</b> menu <b class="k">≡</b> en bas › <b class="k">Ajouter la page à</b> › <b class="k">Écran d'accueil</b>.</div>
+</div>
+
+<div class="step">
+  <h3><span class="num">4</span>Confirme « Installer »</h3>
+  <p>Une fenêtre affiche le logo Groma : touche <b class="k">Installer</b>. L'icône s'ajoute à l'écran d'accueil et dans la liste des applications.</p>
+  <div class="phone and"><div class="scr" style="background:#9aa0a6">
+    <div class="sb" style="color:#fff"><span>9:41</span><span>▾ ▮</span></div>
+    <div class="dlg">
+      <div class="ttl">Installer l'application</div>
+      <div class="app"><img src="icons/icon-192.png" alt=""><div><b>Groma</b><br><span style="color:#666">jubel232.github.io</span></div></div>
+      <div class="btns"><span>Annuler</span><span class="hl">Installer</span></div>
+    </div>
+  </div></div>
+  <div class="note"><b>Samsung, « La disposition de l'écran d'accueil est verrouillée » :</b> appui long sur un espace vide de l'écran d'accueil › Paramètres › désactive <b>Verrouiller la disposition de l'écran d'accueil</b>, puis recommence.</div>
+</div>
+
+<div class="step">
+  <h3><span class="num">5</span>Ouvre Groma et autorise la position</h3>
+  <p>Ouvre l'app par son icône. Au premier usage du GPS, choisis <b class="k">Lorsque vous utilisez l'application</b> et <b class="k">Position exacte</b>.</p>
+  <img class="shot" src="guide/app-accueil.png" alt="Écran d'accueil de Groma">
+  <p class="cap">Groma ouverte : la carte de base et tes cartes importées.</p>
+</div>
+
+<!-- ================= Après ================= -->
+<h2>Après l'installation</h2>
+<div class="step">
+  <ul class="tips">
+    <li><b>Hors ligne :</b> ouvre l'app une première fois avec réseau. Ensuite, elle démarre sans connexion. Pour les fonds de carte, télécharge tes zones à l'avance (Calques › Fonds › Zone affichée ou Tracer un polygone).</li>
+    <li><b>Mises à jour :</b> automatiques. Ferme puis rouvre l'app avec réseau pour recevoir la dernière version (Réglages affiche le numéro).</li>
+    <li><b>Tes données</b> (cartes, calques, traces) restent sur le téléphone. Supprimer l'icône peut effacer ces données : exporte tes calques avant.</li>
+    <li><b>Importer un PDF :</b> bouton <b class="k">Importer un PDF ou ZIP</b> sur l'accueil, puis choisis le fichier dans Fichiers ou Téléchargements.</li>
+  </ul>
+</div>
+</main>
+<footer>Groma · guide d'installation · les écrans illustrés peuvent varier un peu selon la version d'iOS ou d'Android.</footer>
+</body>
+</html>

@@ -115,8 +115,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 @keyframes spin{to{transform:rotate(360deg)}}
 
 .popup{position:absolute;left:8px;right:8px;bottom:calc(var(--panelH) + 8px);z-index:7;background:var(--surf);border:1px solid var(--line);
-  border-radius:12px;padding:12px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-variant-numeric:tabular-nums;max-height:55%;overflow:auto}
-#popText{font-size:13.5px;line-height:1.5;word-break:break-word}
+  border-radius:12px;padding:12px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-variant-numeric:tabular-nums;max-height:55%;overflow:hidden;display:flex;flex-direction:column}
+#popText{overflow:auto;flex:1 1 auto;min-height:0;-webkit-overflow-scrolling:touch;font-size:13.5px;line-height:1.5;word-break:break-word}
 #popText .ttl{font-size:15px;font-weight:600}
 #popText .sub{color:var(--mut);font-size:12.5px}
 #popText table{border-collapse:collapse;margin-top:4px;width:100%}
@@ -196,3 +196,6 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 :root[data-theme=dark] .card img{background:#fff}
 :root[data-theme=dark] .toast{background:#e8eaed;color:#1c1f24}
 :root[data-theme=dark] #cross{background:linear-gradient(#fff,#fff) center/1.5px 30px no-repeat,linear-gradient(#fff,#fff) center/30px 1.5px no-repeat;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000)}
+
+#popBtns{flex:none;border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+#popBtns button{min-height:40px;font-weight:600}
