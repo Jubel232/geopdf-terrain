@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '3.1';
+const APP_VERSION = '3.2';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -437,8 +437,10 @@ const SOURCES = {
     attr: '© Ressources naturelles Canada (Licence du gouvernement ouvert)',
     urls: ['https://geoappext.nrcan.gc.ca/arcgis/rest/services/BaseMaps/CBMT_CBCT_GEOM_3857/MapServer/tile/{z}/{y}/{x}',
            'https://geoappext.nrcan.gc.ca/arcgis/rest/services/BaseMaps/CBCT_TXT_3857/MapServer/tile/{z}/{y}/{x}'] },
-  cadastre: { short: 'Cadastre', zc: '#c62828', name: 'Cadastre du Québec (lots)', kind: 'overlay', zmin: 15, zmax: 20, dlMax: 18, printMax: 16, dl: true, query: true,
-    attr: 'Cadastre © Gouvernement du Québec', export: CAD_URL },
+  cadastre: { short: 'Cadastre', zc: '#c62828', name: 'Cadastre du Québec (lots)', kind: 'overlay', zmin: 15, zmax: 20, dlMax: 18, dl: true, query: true, kv: '2',
+    attr: 'Cadastre © Gouvernement du Québec', export: CAD_URL,
+    dyn: [{ id: 0, source: { type: 'mapLayer', mapLayerId: 0 }, drawingInfo: { showLabels: false, renderer: { type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSNull', outline: { type: 'esriSLS', style: 'esriSLSSolid', color: [198, 40, 40, 255], width: 1.1 } } } } }] },
+  cadl: { short: 'Nos de lots', name: 'Numéros de lots', kind: 'aux', hidden: true, zmin: 16, zmax: 16, dl: false, vector: true, urls: [''], vurl: (z, x, y) => cadlUrl(z, x, y) },
   trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 11, dlMax: 11, printMax: 11, dl: true, query: true, vector: true,
     attr: 'Territoires récréatifs © Gouvernement du Québec (CC BY 4.0)', urls: [''] },
   geod: { short: 'Géodésie', zc: '#2e7d32', name: 'Points géodésiques du Québec', kind: 'overlay', zmin: 11, zmax: 20, dlMax: 17, printMax: 15, dl: true, query: true,
@@ -448,11 +450,11 @@ const nUrls = (S) => (S.export ? 1 : S.urls.length);
 const tLon = (x, n) => (x / n) * 360 - 180;
 const tLat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * R2D;
 function tileUrl(S, i, z, x, y) {
-  if (S.vector) return trqUrl(z, x, y);
+  if (S.vector) return S.vurl ? S.vurl(z, x, y) : trqUrl(z, x, y);
   if (S.export) {
     const R = 20037508.342789244, size = (2 * R) / 2 ** z;
     const minx = -R + x * size, maxy = R - y * size;
-    return `${S.export}/export?bbox=${minx},${maxy - size},${minx + size},${maxy}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&dpi=96${S.layers ? '&layers=' + S.layers : ''}&f=image`;
+    return `${S.export}/export?bbox=${minx},${maxy - size},${minx + size},${maxy}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&dpi=96${S.layers ? '&layers=' + S.layers : ''}${S.dyn ? '&dynamicLayers=' + encodeURIComponent(JSON.stringify(S.dyn)) : ''}&f=image`;
   }
   return S.urls[i].replace('{z}', z).replace('{x}', x).replace('{y}', y);
 }
@@ -468,8 +470,9 @@ function tileRange(b, z) {
 
 // Cache mémoire + chargement (IndexedDB d'abord, puis réseau)
 const tcache = new Map(); let tq = [], tInflight = 0;
+const tkey = (id, i, z, x, y) => `${id}${SOURCES[id]?.kv || ''}:${i}/${z}/${x}/${y}`;
 function getTile(id, i, z, x, y, load = true) {
-  const k = `${id}:${i}/${z}/${x}/${y}`;
+  const k = tkey(id, i, z, x, y);
   let e = tcache.get(k);
   if (e) { e.t = performance.now(); return e; }
   if (!load) return null;
@@ -1096,6 +1099,7 @@ function draw() {
   const W = innerWidth, H = innerHeight;
   const pts = [];
   try { drawTrq(ctx); } catch (e) { console.warn(e); }
+  try { drawCadl(ctx); } catch (e) { console.warn(e); }
   // Polygones puis lignes
   for (const pass of ['polygon', 'line']) for (const f of feats) {
     if (f.geom !== pass || !vis.has(f.layerId) || f.coords.length < 2) continue;
@@ -1261,12 +1265,30 @@ function syncPanelH() {
 
 // ============================================================ Sélection, appui long, popup
 let selected = null, pressPt = null, qHl = null, selZone = null;
-function hidePopup() { $('popup').classList.add('hidden'); selected = null; pressPt = null; qHl = null; selZone = null; requestDraw(); }
+function hidePopup() { $('popup').classList.add('hidden'); $('popup').classList.remove('mini'); selected = null; pressPt = null; qHl = null; selZone = null; requestDraw(); }
 function showPopup(html, btns) {
-  $('popText').innerHTML = html; const bb = $('popBtns'); bb.innerHTML = '';
-  for (const [label, fn, ic] of btns) { const b = document.createElement('button'); b.innerHTML = (ic ? icon(ic) : '') + escapeHtml(label); b.onclick = fn; bb.appendChild(b); }
-  $('popup').classList.remove('hidden');
+  const pt = $('popText'); pt.innerHTML = html;
+  // Le premier titre devient l'en-tête (reste visible quand la fiche est réduite)
+  const t = pt.querySelector('.ttl'); let title = '';
+  if (t) { title = t.textContent; const sub = t.nextElementSibling?.classList.contains('sub') ? t.nextElementSibling : null; t.remove(); if (sub) { title += ' · ' + sub.textContent; sub.remove(); } }
+  $('popTitle').textContent = title || 'Info';
+  const bb = $('popBtns'); bb.innerHTML = '';
+  for (const [label, fn, ic] of btns) { if (label === 'Fermer') continue; const b = document.createElement('button'); b.innerHTML = (ic ? icon(ic) : '') + escapeHtml(label); b.onclick = fn; bb.appendChild(b); }
+  bb.classList.toggle('hidden', !bb.children.length);
+  $('popup').classList.remove('hidden', 'mini'); pt.scrollTop = 0;
 }
+// En-tête : glisser vers le bas pour réduire, vers le haut ou toucher pour ouvrir ; X pour fermer
+(() => {
+  const h = $('popHead'), p = $('popup'); let y0 = null, moved = false;
+  $('popX').innerHTML = icon('close'); $('popX').onclick = (e) => { e.stopPropagation(); hidePopup(); };
+  h.addEventListener('pointerdown', (e) => { if (e.target.closest('#popX')) return; y0 = e.clientY; moved = false; h.setPointerCapture(e.pointerId); });
+  h.addEventListener('pointermove', (e) => { if (y0 == null) return; const dy = e.clientY - y0; if (Math.abs(dy) > 8) moved = true; if (!p.classList.contains('mini') && dy > 0) p.style.transform = `translateY(${Math.min(dy, 200)}px)`; });
+  const end = (e) => {
+    if (y0 == null) return; const dy = e.clientY - y0; y0 = null; p.style.transform = '';
+    if (!moved) p.classList.toggle('mini'); else if (dy > 40) p.classList.add('mini'); else if (dy < -30) p.classList.remove('mini');
+  };
+  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+})();
 function longPress(sx, sy) {
   gesture.long = true;
   if (!geoOK()) return toast('Carte non géoréférencée');
@@ -1661,6 +1683,106 @@ async function trqPreload(z, x, y) { // charge une tuile vecteur et attend
 }
 window._trqDbg = () => trqLabels.map(l => l.name);
 
+// ============================================================ Numéros de lots : une étiquette par lot, placée au centre visuel du lot
+const cadlMem = new Map();
+function cadlUrl(z, x, y) {
+  const n = 2 ** z, w = tLon(x, n), e = tLon(x + 1, n), nn = tLat(y, n), s = tLat(y + 1, n);
+  const env = encodeURIComponent(JSON.stringify({ xmin: w, ymin: s, xmax: e, ymax: nn, spatialReference: { wkid: 4326 } }));
+  return `${CAD_URL}/0/query?geometry=${env}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=NO_LOT&returnGeometry=true&outSR=4326&maxAllowableOffset=0.000004&geometryPrecision=6&resultRecordCount=2000&f=json`;
+}
+// Centre visuel (point intérieur le plus loin des bords), calculé une fois par lot
+function visualCenter(rings) {
+  const r0 = rings[0]; let w = 1e9, e = -1e9, s = 1e9, n = -1e9;
+  for (const p of r0) { if (p[0] < w) w = p[0]; if (p[0] > e) e = p[0]; if (p[1] < s) s = p[1]; if (p[1] > n) n = p[1]; }
+  const kx = Math.cos(((s + n) / 2) * D2R); // degrés de lon -> unités comparables à la lat
+  const inside = (x, y) => { let c = false; for (const r of rings) if (pointInPoly([x, y], r)) c = !c; return c; };
+  const dEdge = (x, y) => {
+    let m = 1e18;
+    for (const r of rings) for (let i = 1; i < r.length; i++) {
+      const ax = r[i - 1][0] * kx, ay = r[i - 1][1], bx = r[i][0] * kx, by = r[i][1], px = x * kx, py = y;
+      const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy; let t = L ? ((px - ax) * dx + (py - ay) * dy) / L : 0; t = Math.max(0, Math.min(1, t));
+      const qx = ax + t * dx - px, qy = ay + t * dy - py, d = qx * qx + qy * qy; if (d < m) m = d;
+    }
+    return Math.sqrt(m);
+  };
+  let best = null, bd = -1; const N = 9;
+  const scan = (x0, x1, y0, y1) => {
+    for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
+      const x = x0 + (x1 - x0) * i / N, y = y0 + (y1 - y0) * j / N;
+      if (!inside(x, y)) continue; const d = dEdge(x, y); if (d > bd) { bd = d; best = [x, y]; }
+    }
+  };
+  scan(w, e, s, n);
+  if (best) { const hx = (e - w) / N, hy = (n - s) / N; scan(best[0] - hx, best[0] + hx, best[1] - hy, best[1] + hy); }
+  if (!best) return null;
+  return { lon: best[0], lat: best[1], r: bd * 111320 }; // r : rayon libre en mètres
+}
+function parseCadl(j) {
+  const out = [];
+  for (const f of j.features || []) {
+    const no = f.attributes?.NO_LOT; const rings = f.geometry?.rings; if (!no || !rings?.length) continue;
+    const c = visualCenter(rings); if (c) out.push({ no: String(no), ...c });
+  }
+  return out;
+}
+function cadlTile(x, y) {
+  const k = `cadl:0/16/${x}/${y}`;
+  let e = cadlMem.get(k); if (e) return e;
+  e = { st: 'load', lbl: [] }; cadlMem.set(k, e);
+  if (cadlMem.size > 120) cadlMem.delete(cadlMem.keys().next().value);
+  (async () => {
+    try {
+      let blob = (await dbGet('tiles', k))?.blob;
+      if (!blob && navigator.onLine) {
+        const r = await fetch(cadlUrl(16, x, y), { mode: 'cors' });
+        if (r.ok) { blob = await r.blob(); if (settings.cache) dbPut('tiles', { k, blob, t: Date.now() }).catch(() => {}); }
+      }
+      e.lbl = blob ? parseCadl(JSON.parse(await blob.text())) : []; e.st = blob ? 'ok' : 'none';
+    } catch { e.st = 'err'; }
+    requestDraw();
+  })();
+  return e;
+}
+async function cadlPreload(x, y) { const t = cadlTile(x, y); for (let i = 0; i < 200 && t.st === 'load'; i++) await new Promise(r => setTimeout(r, 50)); return t; }
+const CADL_FONT = '600 11px -apple-system,Roboto,sans-serif';
+// Dessine les numéros : un par lot, seulement si le lot est assez grand à l'écran, sans chevauchement
+function drawCadlLabels(ctx, list, toPx, mPerPx, clip, noOverlap = true) {
+  ctx.font = CADL_FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  const placed = [], seen = new Set();
+  const sorted = list.slice().sort((a, b) => b.r - a.r);
+  for (const L of sorted) {
+    if (seen.has(L.no)) continue; seen.add(L.no);
+    const rpx = L.r / mPerPx; if (rpx < 7) continue;
+    const [x, y] = toPx(L.lon, L.lat); const w = ctx.measureText(L.no).width;
+    if (2 * rpx < w * 0.5) continue; // lot trop petit à cette échelle
+    if (clip && (x + w / 2 < clip[0] || x - w / 2 > clip[2] || y + 8 < clip[1] || y - 8 > clip[3])) continue;
+    const bx = [x - w / 2 - 2, y - 7, x + w / 2 + 2, y + 7];
+    if (noOverlap && placed.some(b => bx[0] < b[2] && bx[2] > b[0] && bx[1] < b[3] && bx[3] > b[1])) continue;
+    placed.push(bx);
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.strokeText(L.no, x, y);
+    ctx.fillStyle = '#b71c1c'; ctx.fillText(L.no, x, y);
+  }
+  ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+}
+function drawCadl(ctx) {
+  if (!settings.overlays.includes('cadastre') || !geoOK() || idealZoom() < 16.5) return;
+  const B = viewBounds(), r = tileRange(B, 16); if ((r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) > 16) return;
+  const all = [];
+  for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++) { const t = cadlTile(x, y); if (t.st === 'ok') all.push(...t.lbl); }
+  if (!all.length) return;
+  const [ax, ay] = w2s(B.w, B.n), mid = (B.n + B.s) / 2, [bx, by] = w2s(B.e, B.n);
+  const mPerPx = haversine(B.n, B.w, B.n, B.e) / Math.max(1, Math.hypot(bx - ax, by - ay));
+  drawCadlLabels(ctx, all, (lon, lat) => w2s(lon, lat), mPerPx, [-50, -20, innerWidth + 50, innerHeight + 20]);
+}
+// Pour les cartes perso : mêmes positions dans toutes les tuiles (le texte peut déborder sur la voisine)
+async function cadlDrawOn(ctx, z, x, y, toPx) {
+  if (z < 16) return;
+  const k = 2 ** (z - 16), tx = Math.floor(x / k), ty = Math.floor(y / k), all = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const t = await cadlPreload(tx + dx, ty + dy); if (t.st === 'ok') all.push(...t.lbl); }
+  const n = 2 ** z, lat = tLat(y + 0.5, n), mPerPx = 40075016.686 * Math.cos(lat * D2R) / (256 * n);
+  drawCadlLabels(ctx, all, toPx, mPerPx, [-40, -10, 296, 266], false);
+}
+
 // ============================================================ Feuille : onglets
 let curTab = 'layers';
 function openSheet(tab) { curTab = tab || curTab; $('sheet').classList.remove('hidden'); showTab(curTab); }
@@ -1962,7 +2084,7 @@ async function fillBases() {
   el.appendChild(a);
 }
 function zoneDesc(z) {
-  const lv = z.levels ? Object.entries(z.levels).map(([id, l]) => `${SOURCES[id]?.short || id} z${l[0]}–${l[1]}`).join(', ') : `zoom ${z.z0}–${z.z1}`;
+  const lv = z.levels ? Object.entries(z.levels).filter(([id]) => !SOURCES[id]?.hidden).map(([id, l]) => `${SOURCES[id]?.short || id} z${l[0]}–${l[1]}`).join(', ') : `zoom ${z.z0}–${z.z1}`;
   return `${z.count} tuiles${z.vec ? ` · ${z.vec} objets interrogeables` : ''} · ${(z.bytes / 1048576).toFixed(1).replace('.', ',')} Mo · ${lv} · ${new Date(z.t).toLocaleDateString('fr-CA')}${z.poly ? ' · polygone' : ''}`;
 }
 function showZone(z) {
@@ -2022,6 +2144,7 @@ async function downloadDialog(opt = {}) {
   const vec = ['geod', 'cadastre'].filter(id => r.values['vec_' + id]);
   if (!ids.length && !vec.length && !r.values.vec_role) return toast('Aucune source choisie');
   const levels = zoneLevels(ids, r.values.z1 === 'max' ? null : +r.values.z1);
+  if (ids.includes('cadastre')) { ids.push('cadl'); levels.cadl = [16, 16]; }
   const list = tilesFor(ids, B, levels, poly);
   if (list.length > 120000) return toast(`Trop de tuiles (${list.length.toLocaleString('fr-CA')}). Réduis la zone, trace un polygone ou baisse le détail.`, 5000);
   if (list.length > 30000 && !(await form({ title: `${list.length.toLocaleString('fr-CA')} tuiles (≈ ${Math.round(list.length * 0.022)} Mo)`, html: '<p>Le téléchargement peut prendre plusieurs minutes. Garde l\'app ouverte.</p>', buttons: [{ label: 'Continuer', value: 'ok', cls: 'pri' }] }))) return;
@@ -2039,7 +2162,7 @@ async function runDownload(zone, list) {
   let idx = 0;
   const worker = async () => {
     while (idx < list.length && !dlAbort) {
-      const [id, i, z, x, y] = list[idx++]; const k = `${id}:${i}/${z}/${x}/${y}`;
+      const [id, i, z, x, y] = list[idx++]; const k = tkey(id, i, z, x, y);
       try {
         const have = await dbGet('tiles', k);
         if (have) { ok++; bytes += have.blob.size; }
@@ -2077,7 +2200,7 @@ async function deleteZone(z) {
   busy(true, 'Suppression…');
   for (const [id, i, zz, x, y] of tilesFor(z.ids || [], z.b, z.levels || zoneLevels(z.ids || [], z.z1), z.poly)) {
     if (others.some(o => zoneCovers(o, id, zz, x, y))) continue;
-    await dbDel('tiles', `${id}:${i}/${zz}/${x}/${y}`);
+    await dbDel('tiles', tkey(id, i, zz, x, y));
   }
   await dbDel('zones', z.id); zonesMem = await dbAll('zones'); tcache.clear(); busy(false); requestDraw();
 }
@@ -2165,7 +2288,7 @@ async function createMapDialog({ bounds, poly }) {
   catch (e) { console.error(e); busy(false); toast('Création impossible : ' + e.message, 5000); }
 }
 async function tileBitmap(id, i, z, x, y) {
-  const k = `${id}:${i}/${z}/${x}/${y}`;
+  const k = tkey(id, i, z, x, y);
   let blob = (await dbGet('tiles', k))?.blob;
   if (!blob) {
     if (!navigator.onLine || SOURCES[id].local) return null;
@@ -2258,6 +2381,7 @@ async function composeTile(srcs, z, x, y, poly, withFeats, cache) {
   }
   const ox = x * 256, oy = y * 256;
   const toPx = (lon, lat) => { const p = mercPx(lon, lat, z); return [p[0] - ox, p[1] - oy]; };
+  if (srcs.includes('cadastre')) { try { await cadlDrawOn(ctx, z, x, y, toPx); } catch (e) { console.warn(e); } }
   let edge = false;
   if (poly) {
     const n = 2 ** z; edge = !tileInsidePoly(x, y, n, poly);

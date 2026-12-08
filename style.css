@@ -199,3 +199,13 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 
 #popBtns{flex:none;border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
 #popBtns button{min-height:40px;font-weight:600}
+
+#popHead{display:flex;align-items:center;gap:8px;margin:-4px -4px 6px;padding:10px 4px 4px;position:relative;touch-action:none;cursor:grab;flex:none}
+#popHead .grab{position:absolute;top:2px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:2px;background:var(--line)}
+#popTitle{flex:1;min-width:0;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#popX{flex:none;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;background:var(--bg2,rgba(127,127,127,.12));border:0}
+#popX svg{width:18px;height:18px}
+.popup{transition:transform .15s}
+.popup.mini #popText,.popup.mini #popBtns{display:none}
+.popup.mini #popHead{margin-bottom:-2px}
+#popHead{-webkit-user-select:none;user-select:none}
