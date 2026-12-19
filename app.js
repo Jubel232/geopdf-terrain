@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '3.2';
+const APP_VERSION = '4.0';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -62,7 +62,7 @@ const dbCount = (st) => tx(st, 'readonly', s => s.count());
 const dbClear = (st) => tx(st, 'readwrite', s => s.clear());
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
-const settings = Object.assign({ fmt: 'dd', decl: 0, rot: true, labels: true, cache: true, base: 'osm', overlays: [], activeLayer: null, underPdf: false, pdfOpacity: 1, panelMin: false, showZones: true, theme: 'light' },
+const settings = Object.assign({ fmt: 'dd', decl: 0, rot: true, labels: true, cache: true, base: 'osm', overlays: [], activeLayer: null, underPdf: false, pdfOpacity: 1, panelMin: true, showZones: true, theme: 'light', compass: true, trackBtn: false, cadWarn: true, keepAwake: true, styleDef: {} },
   JSON.parse(localStorage.getItem('gpt-settings') || '{}'));
 const saveSettings = () => localStorage.setItem('gpt-settings', JSON.stringify(settings));
 const darkMQ = matchMedia('(prefers-color-scheme: dark)');
@@ -100,7 +100,7 @@ const IC = {
   share: '<path d="M12 14V4M8 8l4-4 4 4"/><path d="M6 11v8.5h12V11"/>',
   eye: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
   style: '<path d="M14.5 4.5l5 5-8.5 8.5-5-5z"/><path d="M6 13l-2 7 7-2"/>',
-  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   map: '<path d="M3.5 6.5l5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.8 3.2 2.8 13.8 0 17M12 3.5c-2.8 3.2-2.8 13.8 0 17"/>',
   frame: '<path d="M4 8.5V4h4.5M15.5 4H20v4.5M20 15.5V20h-4.5M8.5 20H4v-4.5"/>',
@@ -400,6 +400,17 @@ function form({ title, fields = [], buttons = [{ label: 'OK', value: 'ok', cls: 
           sw.appendChild(custom); w.appendChild(el); w.appendChild(sw); mark();
           w.dataset.id = f.id; body.appendChild(w); continue;
         }
+        else if (f.type === 'seg') {
+          el = document.createElement('input'); el.type = 'hidden'; el.value = f.value ?? '';
+          const sg = document.createElement('div'); sg.className = 'seg' + (f.wide ? ' wide' : '');
+          const mark = () => sg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === el.value));
+          for (const [v, lab, img] of f.options) {
+            const b = document.createElement('button'); b.type = 'button'; b.dataset.v = v; b.title = lab; b.setAttribute('aria-label', lab);
+            b.innerHTML = img ? `<img src="${img}" alt="">` : escapeHtml(lab);
+            b.onclick = (e) => { e.preventDefault(); el.value = v; mark(); body.onchange?.(); }; sg.appendChild(b);
+          }
+          w.appendChild(el); w.appendChild(sg); mark(); w.dataset.id = f.id; body.appendChild(w); continue;
+        }
         else { el = document.createElement('input'); el.type = 'text'; el.value = f.value ?? ''; if (f.placeholder) el.placeholder = f.placeholder; }
         w.appendChild(el);
       }
@@ -443,14 +454,19 @@ const SOURCES = {
   cadl: { short: 'Nos de lots', name: 'Numéros de lots', kind: 'aux', hidden: true, zmin: 16, zmax: 16, dl: false, vector: true, urls: [''], vurl: (z, x, y) => cadlUrl(z, x, y) },
   trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 11, dlMax: 11, printMax: 11, dl: true, query: true, vector: true,
     attr: 'Territoires récréatifs © Gouvernement du Québec (CC BY 4.0)', urls: [''] },
-  geod: { short: 'Géodésie', zc: '#2e7d32', name: 'Points géodésiques du Québec', kind: 'overlay', zmin: 11, zmax: 20, dlMax: 17, printMax: 15, dl: true, query: true,
+  hydro: { short: 'Noms plans d\'eau', zc: '#1565c0', name: 'Noms des lacs et rivières', kind: 'overlay', zmin: 11, zmax: 14, dlMax: 14, dl: true, vector: true, urls: ['', ''],
+    vurl: (z, x, y, i) => hydroUrl(z, x, y, i), drawOn: (ctx, z, x, y, toPx) => hydroDrawOn(ctx, z, x, y, toPx), attr: 'Toponymes GRHQ © Gouvernement du Québec (CC BY 4.0)' },
+  nonna: { short: 'Bathymétrie', zc: '#0277bd', name: 'Bathymétrie (SHC NONNA)', kind: 'overlay', zmin: 4, zmax: 17, dlMax: 15, printMax: 16, dl: true,
+    attr: 'Bathymétrie NONNA © Service hydrographique du Canada — non destinée à la navigation',
+    urls: ['NONNA%20100', 'NONNA%2010'].map(l => `https://nonna-geoserver.data.chs-shc.ca/geoserver/gwc/service/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=nonna:${l}&STYLE=raster&TILEMATRIXSET=EPSG:900913&TILEMATRIX=EPSG:900913:{z}&TILEROW={y}&TILECOL={x}&FORMAT=image/png`) },
+  geod: { short: 'Géodésie', zc: '#2e7d32', name: 'Points géodésiques du Québec', kind: 'overlay', zmin: 11, zmax: 20, dlMax: 17, printMax: 18, dl: true, query: true,
     attr: 'Réseau géodésique © Gouvernement du Québec (CC BY 4.0)', export: GEOD_URL, layers: 'show:0,1,2,3,4,5,6,7,8' },
 };
 const nUrls = (S) => (S.export ? 1 : S.urls.length);
 const tLon = (x, n) => (x / n) * 360 - 180;
 const tLat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * R2D;
 function tileUrl(S, i, z, x, y) {
-  if (S.vector) return S.vurl ? S.vurl(z, x, y) : trqUrl(z, x, y);
+  if (S.vector) return S.vurl ? S.vurl(z, x, y, i) : trqUrl(z, x, y);
   if (S.export) {
     const R = 20037508.342789244, size = (2 * R) / 2 ** z;
     const minx = -R + x * size, maxy = R - y * size;
@@ -541,7 +557,7 @@ async function renderList() {
     }
     el.innerHTML = `<img alt="" src="${m.thumb || ''}"><div class="meta"><div class="name"></div>
       <div class="sub">${(m.size / 1048576).toFixed(1).replace('.', ',')} Mo · ${new Date(m.added).toLocaleDateString('fr-CA')}${m.kind === 'tiles' ? ` · carte perso, zoom ${m.zmin}–${m.zmax}` : ''}</div>
-      ${m.geo ? `<span class="badge ok">Géoréférencée · ${escapeHtml(m.geo.crs.name)}</span>` : '<span class="badge no">Non géoréférencée</span>'}${here}</div>
+      ${m.geo ? `<span class="badge ok">Géoréférencée${m.kind === 'tiles' ? '' : ' · ' + escapeHtml(m.geo.crs.name)}</span>` : '<span class="badge no">Non géoréférencée</span>'}${here}</div>
       <button class="ib ren" aria-label="Renommer">${icon('edit')}</button><button class="ib shr" aria-label="Partager">${icon('share')}</button><button class="ib del" aria-label="Supprimer">${icon('trash')}</button>`;
     el.querySelector('.name').textContent = m.name;
     el.addEventListener('click', (e) => { if (!e.target.closest('.ib')) (m.kind === 'tiles' ? openTileMap(m) : openMap(m.id)); });
@@ -819,6 +835,7 @@ vpEl.addEventListener('contextmenu', (e) => e.preventDefault());
 // ============================================================ GNSS
 let watchId = null, gpsErr = '';
 function startGps() {
+  autoCompass(); syncTrackUi();
   if (!('geolocation' in navigator)) { gpsErr = 'Géolocalisation non disponible'; return; }
   if (watchId != null) return;
   watchId = navigator.geolocation.watchPosition(onFix, (err) => {
@@ -872,15 +889,25 @@ $('btnHeading').onclick = async () => {
     compassOn = false; heading = null; $('btnHeading').classList.remove('on');
     removeEventListener('deviceorientationabsolute', onOrient); removeEventListener('deviceorientation', onOrient); requestDraw(); return;
   }
-  try {
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      const r = await DeviceOrientationEvent.requestPermission(); if (r !== 'granted') return toast('Accès à la boussole refusé');
-    }
-  } catch { return toast('Boussole indisponible'); }
+  await enableCompass(true);
+};
+const needsMotionPerm = () => typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
+async function enableCompass(verbose) {
+  if (compassOn) return;
+  try { if (needsMotionPerm()) { const r = await DeviceOrientationEvent.requestPermission(); if (r !== 'granted') { if (verbose) toast('Accès « Mouvement et orientation » refusé'); return; } } }
+  catch { if (verbose) toast('Boussole indisponible'); return; }
   compassOn = true; $('btnHeading').classList.add('on');
   if ('ondeviceorientationabsolute' in window) addEventListener('deviceorientationabsolute', onOrient);
   else addEventListener('deviceorientation', onOrient);
-};
+  requestDraw();
+}
+// Boussole active par défaut : directe sur Android, au premier toucher sur iPhone (Apple exige un geste)
+function autoCompass() {
+  if (!settings.compass || compassOn) return;
+  if (!needsMotionPerm()) { enableCompass(false); return; }
+  const once = () => { removeEventListener('pointerup', once, true); enableCompass(false); };
+  addEventListener('pointerup', once, true);
+}
 
 // ============================================================ Dessin des tuiles
 function viewBounds() {
@@ -931,48 +958,87 @@ function drawTileImg(ctx, img, z, x, y, sx, sy, sw, dpr) {
   ctx.drawImage(img, sx, sy, sw, sw, -0.4, -0.4, 256.8, 256.8);
 }
 
-// ============================================================ Calques et entités
-let layers = [], feats = [], zonesMem = [];
+// ============================================================ Éléments (chacun son style) et groupes facultatifs
+let layers = [], feats = [], zonesMem = []; // « layers » = groupes (nom + visibilité seulement)
 const SYMBOLS = [['pin', 'Épingle'], ['circle', 'Cercle'], ['square', 'Carré'], ['triangle', 'Triangle'], ['star', 'Étoile'], ['cross', 'Croix'], ['flag', 'Drapeau'], ['diamond', 'Losange']];
 const DASHES = [['solid', 'Plein'], ['dash', 'Tirets'], ['dot', 'Pointillé']];
 const defStyle = (color) => ({ color, symbol: 'pin', size: 1, width: 3, dash: 'solid', fill: 0.3 });
+const GEOM_DEF = { point: { color: '#db1a32', symbol: 'pin', size: 1 }, line: { color: '#1f6feb', width: 3, dash: 'solid' }, polygon: { color: '#2e7d32', width: 2.5, dash: 'solid', fill: 0.25 }, track: { color: '#7b2fd0', width: 3, dash: 'solid' } };
+const fullStyle = (st) => ({ ...defStyle('#db1a32'), ...st });
+function lastStyle(kind) { return fullStyle({ ...GEOM_DEF[kind], ...(settings.styleDef?.[kind] || {}) }); }
+function rememberStyle(kind, st) { settings.styleDef = { ...(settings.styleDef || {}), [kind]: st }; saveSettings(); }
+const styleOf = (f) => f.style || (f.style = lastStyle(f.track ? 'track' : f.geom));
+const groupOf = (f) => (f.groupId ? layers.find(l => l.id === f.groupId) : null);
+const featVisible = (f) => !f.hidden && (!f.groupId || groupOf(f)?.visible !== false);
 async function loadData() {
   layers = await dbAll('layers'); feats = await dbAll('feats'); zonesMem = await dbAll('zones');
-  if (!layers.length) {
-    layers = [{ id: uid(), name: 'Mes données', ...defStyle('#db1a32'), visible: true, created: Date.now() },
-              { id: uid(), name: 'Traces', ...defStyle('#7b2fd0'), visible: true, created: Date.now() + 1 }];
-    for (const l of layers) await dbPut('layers', l);
+  // Migration : le style du calque passe à chaque élément, le calque devient un groupe
+  let mig = false;
+  for (const f of feats) if (!f.style) {
+    const l = layers.find(x => x.id === f.layerId);
+    f.style = fullStyle(l ? { color: l.color, symbol: l.symbol, size: l.size, width: l.width, dash: l.dash, fill: l.fill } : GEOM_DEF[f.track ? 'track' : f.geom]);
+    f.groupId = l ? l.id : null; delete f.layerId; await saveFeat(f); mig = true;
   }
-  for (const l of layers) for (const [k, v] of Object.entries(defStyle(l.color || '#db1a32'))) if (l[k] == null) l[k] = v;
+  if (mig || !settings.groupsV) {
+    for (const l of layers.slice()) if (!feats.some(f => f.groupId === l.id)) { layers = layers.filter(x => x !== l); await dbDel('layers', l.id); }
+    settings.groupsV = 1; saveSettings();
+  }
   layers.sort((a, b) => a.created - b.created);
   for (const m of await dbAll('maps')) if (m.kind === 'tiles') registerCustomSource(m);
-  if (!layers.find(l => l.id === settings.activeLayer)) { settings.activeLayer = layers[0].id; saveSettings(); }
 }
-const layerOf = (f) => layers.find(l => l.id === f.layerId) || layers[0];
-const saveLayer = (l) => dbPut('layers', { ...l });
+const saveLayer = (l) => dbPut('layers', { id: l.id, name: l.name, visible: l.visible !== false, created: l.created || Date.now() });
 function saveFeat(f) { const { _b, _fr, ...o } = f; return dbPut('feats', o); }
 function featBase(f) {
   if (f._fr !== frameGen) { f._b = frame.wgsToBase ? f.coords.map(c => frame.wgsToBase(c[0], c[1])) : []; f._fr = frameGen; }
   return f._b;
 }
-const layerOptions = (extra = true) => [...layers.map(l => [l.id, l.name]), ...(extra ? [['__new', '＋ Nouveau calque…']] : [])];
-async function resolveLayerChoice(v) {
-  if (v !== '__new') return v;
-  const l = await editLayer(null); return l ? l.id : null;
+const groupOptions = () => [['', 'Aucun groupe'], ...layers.map(l => [l.id, l.name]), ['__new', '＋ Nouveau groupe…']];
+async function resolveGroup(v) {
+  if (v === '__new') { const r = await form({ title: 'Nouveau groupe', fields: [{ id: 'name', label: 'Nom', value: 'Groupe ' + (layers.length + 1) }], buttons: [{ label: 'Créer', value: 'ok', cls: 'pri' }] }); if (!r) return undefined;
+    const l = { id: uid(), name: r.values.name || 'Groupe', visible: true, created: Date.now() }; layers.push(l); await saveLayer(l); return l.id; }
+  return v || null;
 }
+// Pictogrammes des choix de style
+function picto(draw, w = 56, h = 34) { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2); draw(x, w, h); return c.toDataURL(); }
+const INK = () => (document.documentElement.dataset.theme === 'dark' ? '#e8eaed' : '#30353b');
+const symIcon = (sym, col) => picto((x, w, h) => drawSymbol(x, sym, w / 2, sym === 'pin' || sym === 'flag' ? h - 6 : h / 2, col, 0.9), 44, 34);
+const lineIcon = (wd, dash) => picto((x, w, h) => { x.lineCap = 'round'; x.setLineDash(dashOf({ width: wd, dash })); x.lineWidth = wd; x.strokeStyle = INK(); x.beginPath(); x.moveTo(8, h / 2); x.lineTo(w - 8, h / 2); x.stroke(); });
+const fillIcon = (a, col) => picto((x, w, h) => { x.fillStyle = col; x.globalAlpha = a; x.fillRect(10, 6, w - 20, h - 12); x.globalAlpha = 1; x.lineWidth = 2; x.strokeStyle = col; x.strokeRect(10, 6, w - 20, h - 12); });
+const near = (v, arr) => String(arr.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a)));
+function styleFields(kind, st) {
+  const geom = kind === 'track' ? 'line' : kind; const out = [{ id: 'color', label: 'Couleur', type: 'color', value: st.color }];
+  if (geom === 'point') out.push(
+    { id: 'symbol', label: 'Symbole', type: 'seg', value: st.symbol, options: SYMBOLS.map(([v, l]) => [v, l, symIcon(v, st.color)]) },
+    { id: 'size', label: 'Taille', type: 'seg', value: near(st.size, [0.75, 1, 1.35]), options: [['0.75', 'Petit', picto((x, w, h) => drawSymbol(x, 'circle', w / 2, h / 2, INK(), 0.6))], ['1', 'Moyen', picto((x, w, h) => drawSymbol(x, 'circle', w / 2, h / 2, INK(), 1))], ['1.35', 'Grand', picto((x, w, h) => drawSymbol(x, 'circle', w / 2, h / 2, INK(), 1.5))]] });
+  else {
+    out.push({ id: 'width', label: 'Épaisseur', type: 'seg', value: near(st.width, [1.5, 3, 5, 8]), options: [1.5, 3, 5, 8].map((v, i) => [String(v), ['Fine', 'Moyenne', 'Épaisse', 'Très épaisse'][i], lineIcon(v, 'solid')]) },
+      { id: 'dash', label: 'Type de trait', type: 'seg', value: st.dash, options: DASHES.map(([v, l]) => [v, l, lineIcon(3, v)]) });
+    if (geom === 'polygon') out.push({ id: 'fill', label: 'Remplissage', type: 'seg', value: near(st.fill, [0, 0.15, 0.3, 0.5]), options: [0, 0.15, 0.3, 0.5].map((v, i) => [String(v), ['Aucun', 'Léger', 'Moyen', 'Fort'][i], fillIcon(v, INK())]) });
+  }
+  return out;
+}
+function styleFromValues(v, base) { const st = { ...base, color: v.color || base.color }; if (v.symbol) st.symbol = v.symbol; if (v.size) st.size = +v.size; if (v.width) st.width = +v.width; if (v.dash) st.dash = v.dash; if (v.fill != null && v.fill !== '') st.fill = +v.fill; return st; }
+function livePreview(kind) { // aperçu du style + symboles recolorés
+  return (v, body) => {
+    const p = body.querySelector('#stylePrev'); if (p) { p.innerHTML = ''; const c = stylePreview(styleFromValues(v, lastStyle(kind)), kind === 'track' ? 'line' : kind); c.style.width = '300px'; c.style.height = '70px'; p.appendChild(c); }
+    if (body._col !== v.color) { body._col = v.color; body.querySelectorAll('[data-id=symbol] button').forEach(b => { b.querySelector('img').src = symIcon(b.dataset.v, v.color); }); }
+  };
+}
+const kindOf = (f) => (f.track ? 'track' : f.geom);
 
 // ---- Ajout d'entités
 async function addPoint(lon, lat, extra = {}) {
-  const n = feats.filter(f => f.geom === 'point').length + 1;
-  const r = await form({ title: 'Nouveau point', fields: [
+  const n = feats.filter(f => f.geom === 'point').length + 1, st = lastStyle('point');
+  const r = await form({ title: 'Nouveau point', html: `<div class="hint">${fmtCoordFull(lon, lat)}${extra.acc != null ? `<br>Précision GNSS ± ${Math.round(extra.acc)} m` : ''}</div><div class="preview" id="stylePrev"></div>`, fields: [
     { id: 'name', label: 'Nom', value: `P${String(n).padStart(3, '0')}` },
-    { id: 'layer', label: 'Calque', type: 'select', options: layerOptions(), value: settings.activeLayer },
-    { id: 'note', label: 'Note', type: 'textarea' }],
-    html: `<div class="hint">${fmtCoordFull(lon, lat)}${extra.acc != null ? `<br>Précision GNSS ± ${Math.round(extra.acc)} m` : ''}</div>` });
+    ...styleFields('point', st),
+    { id: 'group', label: 'Groupe (facultatif)', type: 'select', options: groupOptions(), value: settings.lastGroup || '' },
+    { id: 'note', label: 'Note', type: 'textarea' }], onChange: livePreview('point'),
+    buttons: [{ label: 'Ajouter', value: 'ok', cls: 'pri', icon: 'check' }] });
   if (!r) return;
-  const lid = await resolveLayerChoice(r.values.layer); if (!lid) return;
-  settings.activeLayer = lid; saveSettings();
-  const f = { id: uid(), layerId: lid, geom: 'point', coords: [[lon, lat, extra.alt ?? null, Date.now()]], name: r.values.name || `P${n}`, note: r.values.note, t: Date.now(), acc: extra.acc ?? null };
+  const gid = await resolveGroup(r.values.group); if (gid === undefined) return;
+  const style = styleFromValues(r.values, st); rememberStyle('point', style); settings.lastGroup = gid || ''; saveSettings();
+  const f = { id: uid(), groupId: gid, style, geom: 'point', coords: [[lon, lat, extra.alt ?? null, Date.now()]], name: r.values.name || `P${n}`, note: r.values.note, t: Date.now(), acc: extra.acc ?? null };
   feats.push(f); await saveFeat(f); requestDraw(); toast(`Point « ${f.name} » ajouté`);
 }
 
@@ -1017,15 +1083,17 @@ $('eDone').onclick = async () => {
   const geom = edit.mode === 'polygon' ? 'polygon' : 'line';
   const min = geom === 'polygon' ? 3 : 2;
   if (edit.coords.length < min) return toast(`Il faut au moins ${min} sommets`);
-  const r = await form({ title: edit.mode === 'measure' ? 'Enregistrer la mesure' : geom === 'polygon' ? 'Nouveau polygone' : 'Nouvelle ligne', fields: [
+  const st0 = lastStyle(geom);
+  const r = await form({ title: edit.mode === 'measure' ? 'Enregistrer la mesure' : geom === 'polygon' ? 'Nouveau polygone' : 'Nouvelle ligne', html: '<div class="preview" id="stylePrev"></div>', fields: [
     { id: 'name', label: 'Nom', value: (geom === 'polygon' ? 'Polygone ' : edit.mode === 'measure' ? 'Mesure ' : 'Ligne ') + (feats.filter(f => f.geom === geom).length + 1) },
     ...(edit.mode === 'measure' ? [{ id: 'poly', label: 'Fermer en polygone', type: 'check', value: false }] : []),
-    { id: 'layer', label: 'Calque', type: 'select', options: layerOptions(), value: settings.activeLayer },
-    { id: 'note', label: 'Note', type: 'textarea' }] });
+    ...styleFields(geom === 'line' && edit.mode === 'measure' ? 'polygon' : geom, st0),
+    { id: 'group', label: 'Groupe (facultatif)', type: 'select', options: groupOptions(), value: settings.lastGroup || '' },
+    { id: 'note', label: 'Note', type: 'textarea' }], onChange: livePreview(geom), buttons: [{ label: 'Enregistrer', value: 'ok', cls: 'pri', icon: 'check' }] });
   if (!r) return;
-  const lid = await resolveLayerChoice(r.values.layer); if (!lid) return;
-  settings.activeLayer = lid; saveSettings();
-  const f = { id: uid(), layerId: lid, geom: r.values.poly ? 'polygon' : geom, coords: edit.coords, name: r.values.name, note: r.values.note, t: Date.now() };
+  const gid = await resolveGroup(r.values.group); if (gid === undefined) return;
+  const g2 = r.values.poly ? 'polygon' : geom, style = styleFromValues(r.values, lastStyle(g2)); rememberStyle(g2, style); settings.lastGroup = gid || ''; saveSettings();
+  const f = { id: uid(), groupId: gid, style, geom: g2, coords: edit.coords, name: r.values.name, note: r.values.note, t: Date.now() };
   feats.push(f); await saveFeat(f); cancelEdit(); toast(`« ${f.name} » enregistré`);
 };
 
@@ -1036,6 +1104,7 @@ $('addMenu').addEventListener('click', (e) => {
   $('addMenu').classList.add('hidden');
   const a = b.dataset.add;
   if (!geoOK()) return toast('Carte non géoréférencée');
+  if (a === 'track') { recording ? stopTrack() : startTrack(); return; }
   if (a === 'mapView') { createMapDialog({ bounds: viewBounds() }); return; }
   if (a === 'mapPoly') { startEdit('mapzone'); toast('Place les sommets de la zone avec la croix, puis valide'); return; }
   if (a === 'pointCross') { const [cx, cy] = centerPt(); const c = s2w(cx, cy); addPoint(c[0], c[1]); }
@@ -1048,25 +1117,37 @@ let recording = null, wakeLock = null;
 $('btnTrack').onclick = () => (recording ? stopTrack() : startTrack());
 async function startTrack() {
   if (!geoOK()) return toast('Carte non géoréférencée');
-  const tl = layers.find(l => l.name === 'Traces');
-  const r = await form({ title: 'Enregistrer une trace', fields: [
+  const st0 = lastStyle('track');
+  const r = await form({ title: 'Enregistrer une trace', html: '<div class="preview" id="stylePrev"></div>', fields: [
     { id: 'name', label: 'Nom', value: 'Trace ' + new Date().toLocaleString('fr-CA', { dateStyle: 'short', timeStyle: 'short' }) },
-    { id: 'layer', label: 'Calque', type: 'select', options: layerOptions(), value: tl ? tl.id : settings.activeLayer }],
-    html: '<p class="hint">Garde l\'app ouverte, écran allumé : le suivi GNSS d\'une app web s\'arrête quand le téléphone se verrouille.</p>',
+    ...styleFields('track', st0),
+    { id: 'group', label: 'Groupe (facultatif)', type: 'select', options: groupOptions(), value: '' }], onChange: livePreview('track'),
     buttons: [{ label: 'Démarrer', value: 'ok', cls: 'pri' }] });
   if (!r) return;
-  const lid = await resolveLayerChoice(r.values.layer); if (!lid) return;
-  recording = { id: uid(), layerId: lid, geom: 'line', track: true, coords: [], name: r.values.name, note: '', t: Date.now() };
-  feats.push(recording);
-  $('btnTrack').classList.add('rec'); setIcon($('btnTrack'), 'stop');
-  try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+  const gid = await resolveGroup(r.values.group); if (gid === undefined) return;
+  const style = styleFromValues(r.values, st0); rememberStyle('track', style);
+  recording = { id: uid(), groupId: gid, style, geom: 'line', track: true, coords: [], name: r.values.name, note: '', t: Date.now() };
+  feats.push(recording); saveFeat(recording); syncTrackUi();
+  await keepAwake();
   if (fix) recordPoint();
 }
-document.addEventListener('visibilitychange', async () => { if (recording && document.visibilityState === 'visible' && navigator.wakeLock) { try { wakeLock = await navigator.wakeLock.request('screen'); } catch {} } });
+async function keepAwake() { if (settings.keepAwake && navigator.wakeLock) { try { wakeLock = await navigator.wakeLock.request('screen'); } catch {} } }
+function syncTrackUi() {
+  const b = $('btnTrack'); b.classList.toggle('hidden', !settings.trackBtn && !recording); b.classList.toggle('rec', !!recording); setIcon(b, recording ? 'stop' : 'record');
+  const m = document.querySelector('[data-add=track]'); if (m) m.innerHTML = `${icon(recording ? 'stop' : 'record')}${recording ? 'Arrêter la trace' : 'Enregistrer une trace'}`;
+  $('recDot').classList.toggle('hidden', !recording);
+}
+// Retour au premier plan : on garde l'écran allumé et on reprend la trace (le navigateur suspend le GNSS en arrière-plan)
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible') { if (recording) saveFeat(recording); return; }
+  if (recording) { await keepAwake(); if (lastHiddenGap()) toast('Trace reprise : le téléphone a suspendu le GNSS pendant que l\'app était en arrière-plan', 4000); }
+});
+let hiddenAt = 0; document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hiddenAt = Date.now(); });
+const lastHiddenGap = () => hiddenAt && Date.now() - hiddenAt > 20000;
 async function stopTrack() {
   if (!recording) return;
   const r = recording; recording = null;
-  $('btnTrack').classList.remove('rec'); setIcon($('btnTrack'), 'record');
+  syncTrackUi();
   try { wakeLock?.release(); } catch {} wakeLock = null;
   if (r.coords.length < 2) { feats = feats.filter(f => f !== r); await dbDel('feats', r.id); toast('Trace trop courte, non conservée'); }
   else { await saveFeat(r); toast(`Trace enregistrée : ${fmtDist(lineLen(r.coords))}, ${r.coords.length} points`); }
@@ -1095,21 +1176,21 @@ function draw() {
   if (geoOK()) { const [cx, cy] = centerPt(); const [lon, lat] = s2w(cx, cy); $('needle').style.transform = `rotate(${northAngle(lon, lat) * R2D}deg)`; }
   else $('needle').style.transform = `rotate(${view.rot * R2D}deg)`;
   if (!geoOK()) return;
-  const vis = new Set(layers.filter(l => l.visible).map(l => l.id));
   const W = innerWidth, H = innerHeight;
   const pts = [];
   try { drawTrq(ctx); } catch (e) { console.warn(e); }
   try { drawCadl(ctx); } catch (e) { console.warn(e); }
+  try { drawHydro(ctx); } catch (e) { console.warn(e); }
   // Polygones puis lignes
   for (const pass of ['polygon', 'line']) for (const f of feats) {
-    if (f.geom !== pass || !vis.has(f.layerId) || f.coords.length < 2) continue;
-    const l = layerOf(f), b = featBase(f);
+    if (f.geom !== pass || !featVisible(f) || f.coords.length < 2) continue;
+    const l = styleOf(f), b = featBase(f);
     ctx.beginPath();
     b.forEach((p, i) => { const s = b2s(p[0], p[1]); i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]); });
     if (pass === 'polygon') { ctx.closePath(); ctx.globalAlpha = l.fill ?? 0.25; ctx.fillStyle = l.color; ctx.fill(); ctx.globalAlpha = 1; }
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     ctx.setLineDash([]); ctx.lineWidth = (l.width || 3) + 3; ctx.strokeStyle = 'rgba(255,255,255,.75)'; if (l.dash === 'solid') ctx.stroke();
-    ctx.setLineDash(dashOf(l)); ctx.lineWidth = l.width || 3; ctx.strokeStyle = f === recording ? '#db1a32' : l.color; ctx.stroke(); ctx.setLineDash([]);
+    ctx.setLineDash(dashOf(l)); ctx.lineWidth = l.width || 3; ctx.strokeStyle = l.color; ctx.stroke(); ctx.setLineDash([]);
     if (f === selected) { ctx.lineWidth = (l.width || 3) + 6; ctx.strokeStyle = 'rgba(47,128,237,.45)'; ctx.stroke(); }
   }
   // Limites des zones hors ligne (une couleur par couche)
@@ -1135,10 +1216,10 @@ function draw() {
   // Points
   ctx.font = '600 12px -apple-system,Roboto,sans-serif';
   for (const f of feats) {
-    if (f.geom !== 'point' || !vis.has(f.layerId)) continue;
+    if (f.geom !== 'point' || !featVisible(f)) continue;
     const b = featBase(f)[0]; const [x, y] = b2s(b[0], b[1]);
     if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;
-    const l = layerOf(f);
+    const l = styleOf(f);
     if (f === selected) { ctx.beginPath(); ctx.arc(x, y, 16 * (l.size || 1), 0, 7); ctx.fillStyle = 'rgba(47,128,237,.35)'; ctx.fill(); }
     drawSymbol(ctx, l.symbol, x, y, l.color, l.size || 1);
     if (settings.labels) pts.push([x, y, f.name, l]);
@@ -1213,23 +1294,25 @@ function updatePanel() {
   const acc = fix ? `± ${fix.acc < 10 ? fix.acc.toFixed(1).replace('.', ',') : Math.round(fix.acc)} m` : '';
   $('pMe').textContent = fix ? (geoOK() ? fmtCoord(fix.lon, fix.lat) : `${fix.lat.toFixed(6)}, ${fix.lon.toFixed(6)}`) : (gpsErr || 'Recherche du signal GNSS…');
   $('pAcc').textContent = acc;
-  let mini = fix ? `Moi ${$('pMe').textContent} · ${acc}` : $('pMe').textContent;
+  let mini = fix ? `${$('pMe').textContent}  <b>${acc}</b>` : escapeHtml($('pMe').textContent);
   if (geoOK()) {
     const [cx, cy] = centerPt(); const [lon, lat] = s2w(cx, cy);
     $('pCross').textContent = fmtCoord(lon, lat);
     $('pDist').textContent = fix ? `${fmtDist(haversine(fix.lat, fix.lon, lat, lon))} · ${Math.round(bearing(fix.lat, fix.lon, lat, lon))}°` : '';
     if (settings.fmt === 'proj') $('pDist').textContent += ' · ' + dispProj(lon).name.replace('NAD83(CSRS) ', '');
   } else { $('pCross').textContent = 'Carte non géoréférencée'; $('pDist').textContent = ''; }
-  if (recording) mini += ` · trace ${fmtDist(lineLen(recording.coords))}`;
-  $('panelMini').textContent = mini;
+  if (recording) mini += ` <span class="rec">● ${fmtDist(lineLen(recording.coords))}</span>`;
+  $('panelMini').innerHTML = mini;
   // Instruments
   let hdg = heading;
   if (hdg == null && fix?.hdg != null && !isNaN(fix.hdg) && fix.spd > 0.7) hdg = fix.hdg;
-  $('iHdg').textContent = hdg != null ? `${Math.round(hdg)}° ${['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'][Math.round(hdg / 45) % 8]}` : '—';
+  $('iHdg').textContent = hdg != null ? `${Math.round(hdg)}°` : '—';
+  $('iHdgC').textContent = hdg != null ? ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'][Math.round(hdg / 45) % 8] : (compassOn ? '' : 'Boussole inactive');
   $('roseG').style.transform = `rotate(${hdg != null ? -hdg : 0}deg)`;
   $('iSpd').textContent = fix?.spd != null ? `${(fix.spd * 3.6).toFixed(1).replace('.', ',')} km/h` : '—';
   $('iAlt').textContent = fix?.alt != null ? `${Math.round(fix.alt)} m${fix.altAcc ? ' ±' + Math.round(fix.altAcc) : ''}` : '—';
   $('iAcc').textContent = fix ? acc : '—';
+  $('iDecl').textContent = settings.decl ? `${String(settings.decl).replace('.', ',')}°` : '0°';
   if (recording && recording.coords.length) {
     const c = recording.coords, s = (Date.now() - (c[0][3] || Date.now())) / 1000;
     $('iTrk').textContent = `${fmtDist(lineLen(c))} · ${Math.floor(s / 60)} min`;
@@ -1256,11 +1339,13 @@ function syncPanelH() {
     if (dy > 15) setPanelMin(true); else if (dy < -15) setPanelMin(false); else setPanelMin(!settings.panelMin);
   });
   $('panelMini').onclick = () => setPanelMin(false);
-  $('pages').addEventListener('scroll', () => {
-    const i = Math.round($('pages').scrollLeft / $('pages').clientWidth);
-    document.querySelectorAll('.dots span').forEach((d, k) => d.classList.toggle('on', k === i));
-  }, { passive: true });
+  // glisser sur la ligne réduite pour ouvrir
+  const m = $('panelMini'); let my = null;
+  m.addEventListener('pointerdown', (e) => { my = e.clientY; });
+  m.addEventListener('pointerup', (e) => { if (my != null && my - e.clientY > 12) setPanelMin(false); my = null; });
+  $('roseBox').onclick = () => { if (!compassOn) $('btnHeading').click(); };
   setPanelMin(!!settings.panelMin);
+  if (window.ResizeObserver) new ResizeObserver(() => syncPanelH()).observe($('infoPanel'));
 }
 
 // ============================================================ Sélection, appui long, popup
@@ -1308,13 +1393,12 @@ function tapAt(sx, sy) {
   if (!$('popup').classList.contains('hidden')) { hidePopup(); return; }
   if (!geoOK() || edit) return;
   $('addMenu').classList.add('hidden');
-  const vis = new Set(layers.filter(l => l.visible).map(l => l.id));
   let best = null, bd = 1e9;
   for (const f of feats) {
-    if (!vis.has(f.layerId) || f === recording) continue;
+    if (!featVisible(f) || f === recording) continue;
     const s = featBase(f).map(p => b2s(p[0], p[1]));
     let d;
-    if (f.geom === 'point') { const l = layerOf(f); d = Math.hypot(s[0][0] - sx, s[0][1] - (l.symbol === 'pin' || l.symbol === 'flag' ? sy + 12 : sy)) - 6; }
+    if (f.geom === 'point') { const l = styleOf(f); d = Math.hypot(s[0][0] - sx, s[0][1] - (l.symbol === 'pin' || l.symbol === 'flag' ? sy + 12 : sy)) - 6; }
     else {
       d = 1e9; const ring = f.geom === 'polygon' ? [...s, s[0]] : s;
       for (let i = 1; i < ring.length; i++) d = Math.min(d, distSeg([sx, sy], ring[i - 1], ring[i]));
@@ -1353,22 +1437,33 @@ function featSummary(f) {
 }
 function showFeature(f) {
   selected = f; pressPt = null; requestDraw();
-  const l = layerOf(f);
-  showPopup(`<div class="ttl">${escapeHtml(f.name)}</div><div class="sub">${escapeHtml(l.name)} · ${{ point: 'point', line: f.track ? 'trace' : 'ligne', polygon: 'polygone' }[f.geom]}</div>${featSummary(f)}${f.note ? `<br><i>${escapeHtml(f.note)}</i>` : ''}`, [
+  const g = groupOf(f);
+  showPopup(`<div class="ttl">${escapeHtml(f.name)}</div><div class="sub">${{ point: 'Point', line: f.track ? 'Trace' : 'Ligne', polygon: 'Polygone' }[f.geom]}${g ? ' · ' + escapeHtml(g.name) : ''}</div>${featSummary(f)}${f.note ? `<br><i>${escapeHtml(f.note)}</i>` : ''}`, [
     ['Modifier', () => editFeature(f), 'edit'],
-    ['Style du calque', async () => { await editLayer(l); showFeature(f); }, 'style'],
     ['Centrer', () => { const c = f.coords; const m = c.reduce((a, p) => [a[0] + p[0] / c.length, a[1] + p[1] / c.length], [0, 0]); setFollow(false); centerOn(m[0], m[1]); }, 'target'],
-    ['Supprimer', async () => { if (!(await confirmBox(`Supprimer « ${f.name} » ?`))) return; feats = feats.filter(x => x !== f); await dbDel('feats', f.id); hidePopup(); }, 'trash'],
-    ['Fermer', hidePopup, 'close']]);
+    ['Supprimer', () => deleteFeature(f), 'trash']]);
 }
-async function editFeature(f) {
-  const r = await form({ title: 'Modifier', fields: [
+async function deleteFeature(f) {
+  if (!(await confirmBox(`Supprimer « ${f.name} » ?`))) return false;
+  if (f === recording) recording = null;
+  feats = feats.filter(x => x !== f); await dbDel('feats', f.id); hidePopup(); requestDraw(); return true;
+}
+// Un seul menu : nom, style, groupe, note, export
+async function editFeature(f, fromList = false) {
+  const kind = kindOf(f), st = styleOf(f);
+  const r = await form({ title: 'Modifier', html: '<div class="preview" id="stylePrev"></div>', fields: [
     { id: 'name', label: 'Nom', value: f.name },
-    { id: 'layer', label: 'Calque', type: 'select', options: layerOptions(), value: f.layerId },
-    { id: 'note', label: 'Note', type: 'textarea', value: f.note }] });
+    ...styleFields(kind, st),
+    { id: 'group', label: 'Groupe', type: 'select', options: groupOptions(), value: f.groupId || '' },
+    { id: 'note', label: 'Note', type: 'textarea', value: f.note }], onChange: (v, body) => { const p = body.querySelector('#stylePrev'); if (p) { p.innerHTML = ''; const c = stylePreview(styleFromValues(v, st), f.geom); c.style.width = '300px'; c.style.height = '70px'; p.appendChild(c); } if (body._col !== v.color) { body._col = v.color; body.querySelectorAll('[data-id=symbol] button').forEach(b => { b.querySelector('img').src = symIcon(b.dataset.v, v.color); }); } },
+    buttons: [{ label: 'Enregistrer', value: 'ok', cls: 'pri', icon: 'check' }, { label: 'Exporter', value: 'exp', icon: 'share' }, { label: 'Supprimer', value: 'del', cls: 'danger', icon: 'trash' }] });
   if (!r) return;
-  const lid = await resolveLayerChoice(r.values.layer); if (!lid) return;
-  Object.assign(f, { name: r.values.name, note: r.values.note, layerId: lid }); await saveFeat(f); showFeature(f);
+  if (r.action === 'del') { await deleteFeature(f); if (fromList) fillLayers(); return; }
+  const gid = await resolveGroup(r.values.group); if (gid === undefined) return;
+  Object.assign(f, { name: r.values.name || f.name, note: r.values.note, groupId: gid, style: styleFromValues(r.values, st) });
+  rememberStyle(kind, f.style); await saveFeat(f); requestDraw();
+  if (r.action === 'exp') await exportDialog(null, [f]);
+  if (fromList) fillLayers(); else showFeature(f);
 }
 
 // ============================================================ Interrogation : cadastre et points géodésiques
@@ -1474,7 +1569,7 @@ function showQueryResult(res, lon, lat) {
   if (!html) html = `<div class="sub">${res.errs.length && !res.offline ? 'Service non joignable (' + escapeHtml(res.errs.join(' ; ')) + ')' : 'Aucun lot ni repère à cet endroit' + (res.offline ? ' dans les données hors ligne' : '')}.</div>`;
   else if (res.offline) html += `<div class="hint">Résultat tiré des données hors ligne.</div>`;
   const btns = [];
-  if (res.lots.length || res.pts.length) btns.push(['Ajouter au calque', () => addQueryToLayer(res), 'addto']);
+  if (res.lots.length || res.pts.length) btns.push(['Ajouter à mes éléments', () => addQueryToLayer(res), 'addto']);
   btns.push(['Fermer', hidePopup, 'close']);
   selected = null; pressPt = null;
   showPopup(html, btns); requestDraw();
@@ -1485,13 +1580,13 @@ function showQueryResult(res, lon, lat) {
   for (const a of $('popText').querySelectorAll('a.infolot')) a.addEventListener('click', () => { try { navigator.clipboard?.writeText(a.dataset.lot.replace(/\s/g, ' ')); } catch {} });
 }
 async function addQueryToLayer(res) {
-  const r = await form({ title: 'Ajouter au calque', fields: [{ id: 'layer', label: 'Calque', type: 'select', options: layerOptions(), value: settings.activeLayer }] });
+  const r = await form({ title: 'Ajouter à mes éléments', fields: [{ id: 'group', label: 'Groupe (facultatif)', type: 'select', options: groupOptions(), value: settings.lastGroup || '' }], buttons: [{ label: 'Ajouter', value: 'ok', cls: 'pri' }] });
   if (!r) return;
-  const lid = await resolveLayerChoice(r.values.layer); if (!lid) return;
+  const lid = await resolveGroup(r.values.group); if (lid === undefined) return;
   const note = (a) => Object.entries(a || {}).filter(([k, v]) => !SKIP_ATTR.has(k) && v != null && v !== '').map(([k, v]) => `${k}: ${v}`).join('\n');
-  for (const p of res.pts) if (p.lon != null) { const a = p.attrs || {}; const f = { id: uid(), layerId: lid, geom: 'point', coords: [[p.lon, p.lat, null, Date.now()]], name: 'Repère ' + (a.MATRICULE ?? a.Matricule ?? ''), note: note(a), t: Date.now() }; feats.push(f); await saveFeat(f); }
-  for (const l of res.lots) { const ring = (l.rings[0] || []).slice(); if (ring.length > 3) { ring.pop(); const f = { id: uid(), layerId: lid, geom: 'polygon', coords: ring.map(p => [p[0], p[1], null, null]), name: 'Lot ' + (l.attrs?.NO_LOT ?? ''), note: note(l.attrs), t: Date.now() }; feats.push(f); await saveFeat(f); } }
-  hidePopup(); toast('Ajouté au calque');
+  for (const p of res.pts) if (p.lon != null) { const a = p.attrs || {}; const f = { id: uid(), groupId: lid, style: lastStyle('point'), geom: 'point', coords: [[p.lon, p.lat, null, Date.now()]], name: 'Repère ' + (a.MATRICULE ?? a.Matricule ?? ''), note: note(a), t: Date.now() }; feats.push(f); await saveFeat(f); }
+  for (const l of res.lots) { const ring = (l.rings[0] || []).slice(); if (ring.length > 3) { ring.pop(); const f = { id: uid(), groupId: lid, style: fullStyle({ ...lastStyle('polygon'), color: '#00acc1' }), geom: 'polygon', coords: ring.map(p => [p[0], p[1], null, null]), name: 'Lot ' + (l.attrs?.NO_LOT ?? ''), note: note(l.attrs), t: Date.now() }; feats.push(f); await saveFeat(f); } }
+  hidePopup(); requestDraw(); toast('Ajouté à tes éléments');
 }
 // Téléchargement des données interrogeables pour une zone
 async function downloadVectors(B, which, progress) {
@@ -1783,100 +1878,218 @@ async function cadlDrawOn(ctx, z, x, y, toPx) {
   drawCadlLabels(ctx, all, toPx, mPerPx, [-40, -10, 296, 266], false);
 }
 
+// ============================================================ Noms des lacs et rivières (étiquettes seulement, GRHQ)
+const GRHQ_URL = 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer';
+const hydroMem = new Map();
+const HYDRO_LAKE_MIN = { 11: 150, 12: 40, 13: 8, 14: 1 }, HYDRO_STRAHLER = { 11: 5, 12: 4, 13: 3, 14: 2 };
+function hydroUrl(z, x, y, i) {
+  const n = 2 ** z, w = tLon(x, n), e = tLon(x + 1, n), nn = tLat(y, n), s = tLat(y + 1, n);
+  const env = encodeURIComponent(JSON.stringify({ xmin: w, ymin: s, xmax: e, ymax: nn, spatialReference: { wkid: 4326 } }));
+  const where = encodeURIComponent(i === 0 ? `TOPONYME IS NOT NULL AND SUP_HA >= ${HYDRO_LAKE_MIN[z] ?? 1}` : `TOPONYME IS NOT NULL AND O_STRAHLER >= ${HYDRO_STRAHLER[z] ?? 2}`);
+  return `${GRHQ_URL}/${i === 0 ? 1 : 0}/query?where=${where}&geometry=${env}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=TOPONYME,OBJECTID&returnGeometry=true&outSR=4326&maxAllowableOffset=${((e - w) / 256).toFixed(7)}&geometryPrecision=5&resultRecordCount=1000&f=json`;
+}
+function parseHydro(j, i) {
+  const out = [];
+  for (const f of j.features || []) {
+    const name = f.attributes?.TOPONYME; if (!name) continue; const id = f.attributes.OBJECTID;
+    if (i === 0) { const rings = f.geometry?.rings; if (!rings?.length) continue; const c = visualCenter(rings); if (c) out.push({ k: 'l' + id, name, ...c }); }
+    else { const paths = f.geometry?.paths; if (paths?.length) out.push({ k: 'r' + id, name, paths }); }
+  }
+  return out;
+}
+function hydroTile(z, x, y, i) {
+  const k = `hydro:${i}/${z}/${x}/${y}`;
+  let e = hydroMem.get(k); if (e) return e;
+  e = { st: 'load', items: [] }; hydroMem.set(k, e);
+  if (hydroMem.size > 300) hydroMem.delete(hydroMem.keys().next().value);
+  (async () => {
+    try {
+      let blob = (await dbGet('tiles', k))?.blob;
+      if (!blob && navigator.onLine) {
+        const r = await fetch(hydroUrl(z, x, y, i), { mode: 'cors' });
+        if (r.ok) { blob = await r.blob(); if (settings.cache) dbPut('tiles', { k, blob, t: Date.now() }).catch(() => {}); }
+      }
+      e.items = blob ? parseHydro(JSON.parse(await blob.text()), i) : []; e.st = blob ? 'ok' : 'none';
+    } catch { e.st = 'err'; }
+    requestDraw();
+  })();
+  return e;
+}
+async function hydroPreload(z, x, y, i) { const t = hydroTile(z, x, y, i); for (let n = 0; n < 200 && t.st === 'load'; n++) await new Promise(r => setTimeout(r, 50)); return t; }
+const onImagery = () => ['esri', 'orthoqc'].includes(frame?.baseOverride ? '' : settings.base);
+function hydroStyle(ctx, sat) {
+  ctx.font = 'italic 600 12px -apple-system,Roboto,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.lineWidth = 3; ctx.strokeStyle = sat ? 'rgba(6,40,80,.85)' : 'rgba(255,255,255,.92)'; ctx.fillStyle = sat ? '#e3f2fd' : '#1565c0';
+}
+// Place les étiquettes : lacs au centre visuel, rivières le long de leur plus long tronçon visible
+function placeHydro(ctx, items, toPx, mPerPx, clip, noOverlap) {
+  const placed = [], seenL = new Set(), rivers = new Map();
+  const hit = (b) => noOverlap && placed.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  for (const it of items) {
+    if (it.paths) { const cur = rivers.get(it.name) || []; cur.push(it); rivers.set(it.name, cur); continue; }
+    if (seenL.has(it.k)) continue; seenL.add(it.k);
+  }
+  const lakes = items.filter(it => !it.paths && seenL.has(it.k)).filter((v, i, a) => a.findIndex(o => o.k === v.k) === i).sort((a, b) => b.r - a.r);
+  for (const L of lakes) {
+    const rpx = L.r / mPerPx; if (rpx < 5) continue;
+    const [x, y] = toPx(L.lon, L.lat), w = ctx.measureText(L.name).width;
+    if (x < clip[0] || x > clip[2] || y < clip[1] || y > clip[3]) continue;
+    const b = [x - w / 2 - 2, y - 8, x + w / 2 + 2, y + 8]; if (hit(b)) continue; placed.push(b);
+    ctx.strokeText(L.name, x, y); ctx.fillText(L.name, x, y);
+  }
+  for (const [name, list] of rivers) {
+    const w = ctx.measureText(name).width; let best = null, bl = 0;
+    for (const it of list) for (const p of it.paths) {
+      const s = p.map(q => toPx(q[0], q[1])); let L = 0; for (let i = 1; i < s.length; i++) L += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]);
+      if (L > bl) { bl = L; best = s; }
+    }
+    if (!best || bl < w * 1.3) continue;
+    let half = bl / 2, i = 1, seg = 0;
+    for (; i < best.length; i++) { seg = Math.hypot(best[i][0] - best[i - 1][0], best[i][1] - best[i - 1][1]); if (half <= seg) break; half -= seg; }
+    i = Math.min(i, best.length - 1); const a0 = best[i - 1], a1 = best[i], t = seg ? half / seg : 0;
+    const x = a0[0] + (a1[0] - a0[0]) * t, y = a0[1] + (a1[1] - a0[1]) * t;
+    if (x < clip[0] || x > clip[2] || y < clip[1] || y > clip[3]) continue;
+    // orientation moyenne sur ± la moitié du texte
+    const j0 = Math.max(0, i - 3), j1 = Math.min(best.length - 1, i + 2);
+    let ang = Math.atan2(best[j1][1] - best[j0][1], best[j1][0] - best[j0][0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
+    const hw = (Math.abs(Math.cos(ang)) * w + Math.abs(Math.sin(ang)) * 14) / 2, hh = (Math.abs(Math.sin(ang)) * w + Math.abs(Math.cos(ang)) * 14) / 2;
+    const b = [x - hw, y - hh, x + hw, y + hh]; if (hit(b)) continue; placed.push(b);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.strokeText(name, 0, -1); ctx.fillText(name, 0, -1); ctx.restore();
+  }
+  ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+}
+const hydroZoom = (zi) => Math.max(11, Math.min(14, Math.round(zi) - 1));
+function drawHydro(ctx) {
+  if (!settings.overlays.includes('hydro') || !geoOK()) return;
+  const zi = idealZoom(); if (zi < 10.5) return;
+  const B = viewBounds(); let z = hydroZoom(zi), r;
+  for (;;) { r = tileRange(B, z); if ((r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) <= 16 || z <= 11) break; z--; }
+  const items = [];
+  for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++) for (const i of [0, 1]) {
+    let t = hydroTile(z, x, y, i);
+    if (t.st !== 'ok') for (let k = 1; k <= 2 && z - k >= 11; k++) { const p = hydroMem.get(`hydro:${i}/${z - k}/${x >> k}/${y >> k}`); if (p?.st === 'ok') { t = p; break; } }
+    items.push(...t.items);
+  }
+  if (!items.length) return;
+  const [ax, ay] = w2s(B.w, B.n), [bx, by] = w2s(B.e, B.n);
+  const mPerPx = haversine(B.n, B.w, B.n, B.e) / Math.max(1, Math.hypot(bx - ax, by - ay));
+  hydroStyle(ctx, onImagery());
+  placeHydro(ctx, items, (lon, lat) => w2s(lon, lat), mPerPx, [-20, 40, innerWidth + 20, innerHeight - 20], true);
+}
+async function hydroDrawOn(ctx, z, x, y, toPx) { // cartes perso
+  if (z < 11) return true;
+  const zf = Math.min(14, z - 2), d = z - zf, tx = x >> d, ty = y >> d, items = []; let ok = false;
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const i of [0, 1]) { const t = await hydroPreload(zf, tx + dx, ty + dy, i); if (t.st === 'ok') { ok = true; items.push(...t.items); } }
+  const n = 2 ** z, lat = tLat(y + 0.5, n), mPerPx = 40075016.686 * Math.cos(lat * D2R) / (256 * n);
+  hydroStyle(ctx, true); ctx.fillStyle = '#0d47a1'; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+  placeHydro(ctx, items, toPx, mPerPx, [-120, -20, 376, 276], false);
+  return ok;
+}
+
 // ============================================================ Feuille : onglets
 let curTab = 'layers';
 function openSheet(tab) { curTab = tab || curTab; $('sheet').classList.remove('hidden'); showTab(curTab); }
 function showTab(tab) {
+  if (tab === 'settings') { openSettings(); return; }
   curTab = tab;
   for (const b of document.querySelectorAll('.tabs [data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
-  for (const t of ['layers', 'bases', 'info', 'settings']) $('tab-' + t).classList.toggle('hidden', t !== tab);
-  ({ layers: fillLayers, bases: fillBases, info: fillInfo, settings: fillSettings })[tab]();
+  for (const t of ['layers', 'bases']) $('tab-' + t).classList.toggle('hidden', t !== tab);
+  ({ layers: fillLayers, bases: fillBases })[tab]();
 }
+function openSettings() { fillSettings(); $('settingsView').classList.remove('hidden'); }
+$('btnHomeSet').onclick = openSettings;
+$('btnSetBack').onclick = () => $('settingsView').classList.add('hidden');
 document.querySelector('.tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
 $('btnMenu').onclick = () => openSheet();
 $('btnLayersQuick').onclick = () => openSheet(frame?.type === 'base' ? 'bases' : 'layers');
 $('btnCloseSheet').onclick = () => $('sheet').classList.add('hidden');
 $('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') $('sheet').classList.add('hidden'); });
 
-// ---- Calques
+// ---- Éléments et groupes
 const expanded = new Set();
-function symbolPreview(l, w = 52, h = 52) {
+function symbolPreview(st, w = 52, h = 52, geom = 'point') {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.scale(2, 2);
-  drawSymbol(x, l.symbol, w / 4, l.symbol === 'pin' || l.symbol === 'flag' ? h / 2 - 3 : h / 4, l.color, 0.85 * (l.size || 1)); return c.toDataURL();
+  if (geom === 'point') drawSymbol(x, st.symbol, w / 4, st.symbol === 'pin' || st.symbol === 'flag' ? h / 2 - 3 : h / 4, st.color, 0.85 * (st.size || 1));
+  else {
+    x.lineJoin = x.lineCap = 'round'; x.beginPath();
+    if (geom === 'polygon') { x.moveTo(4, 7); x.lineTo(20, 4); x.lineTo(22, 20); x.lineTo(6, 22); x.closePath(); x.globalAlpha = st.fill ?? 0.25; x.fillStyle = st.color; x.fill(); x.globalAlpha = 1; }
+    else { x.moveTo(3, 20); x.lineTo(10, 8); x.lineTo(16, 17); x.lineTo(23, 5); }
+    x.setLineDash(dashOf({ ...st, width: Math.min(st.width, 3.5) })); x.lineWidth = Math.min(st.width, 3.5); x.strokeStyle = st.color; x.stroke();
+  }
+  return c.toDataURL();
 }
-function stylePreview(l) { // aperçu : point, ligne, polygone
+function stylePreview(l, geom) { // aperçu du style pour un type d'élément
   const c = document.createElement('canvas'); c.width = 600; c.height = 140; const x = c.getContext('2d'); x.scale(2, 2);
-  x.beginPath(); x.moveTo(200, 18); x.lineTo(285, 22); x.lineTo(275, 55); x.lineTo(205, 52); x.closePath();
-  x.globalAlpha = l.fill; x.fillStyle = l.color; x.fill(); x.globalAlpha = 1;
-  x.lineJoin = 'round'; x.lineCap = 'round'; x.setLineDash(dashOf(l)); x.lineWidth = l.width; x.strokeStyle = l.color; x.stroke();
-  x.beginPath(); x.moveTo(95, 55); x.lineTo(120, 20); x.lineTo(150, 45); x.lineTo(175, 15); x.stroke(); x.setLineDash([]);
-  drawSymbol(x, l.symbol, 45, l.symbol === 'pin' || l.symbol === 'flag' ? 50 : 36, l.color, l.size);
-  return c;
+  x.lineJoin = 'round'; x.lineCap = 'round';
+  if (geom === 'polygon') { x.beginPath(); x.moveTo(110, 12); x.lineTo(200, 18); x.lineTo(190, 58); x.lineTo(115, 55); x.closePath(); x.globalAlpha = l.fill; x.fillStyle = l.color; x.fill(); x.globalAlpha = 1; x.setLineDash(dashOf(l)); x.lineWidth = l.width; x.strokeStyle = l.color; x.stroke(); }
+  else if (geom === 'line') { x.beginPath(); x.moveTo(80, 55); x.lineTo(120, 18); x.lineTo(170, 45); x.lineTo(220, 14); x.setLineDash(dashOf(l)); x.lineWidth = l.width; x.strokeStyle = l.color; x.stroke(); }
+  else drawSymbol(x, l.symbol, 150, l.symbol === 'pin' || l.symbol === 'flag' ? 55 : 36, l.color, l.size);
+  x.setLineDash([]); return c;
+}
+function featRow(f, inGroup) {
+  const st = styleOf(f), r = document.createElement('div'); r.className = 'feat' + (inGroup ? ' sub' : '');
+  const sub = f.geom === 'point' ? fmtCoord(f.coords[0][0], f.coords[0][1]) : f.geom === 'line' ? fmtDist(lineLen(f.coords)) + (f.track ? ' · trace' : '') : fmtArea(polyArea(f.coords));
+  r.innerHTML = `<input class="chk" type="checkbox" ${f.hidden ? '' : 'checked'} title="Visible"><img src="${symbolPreview(st, 52, 52, f.geom)}" width="26" height="26" alt=""><div class="t"><span></span><small>${escapeHtml(sub)}</small></div><button class="v">Voir</button>`;
+  r.querySelector('.t span').textContent = f.name;
+  r.querySelector('.chk').onchange = (e) => { f.hidden = !e.target.checked; saveFeat(f); requestDraw(); };
+  r.querySelector('.t').onclick = () => editFeature(f, true);
+  r.querySelector('img').onclick = () => editFeature(f, true);
+  r.querySelector('.v').onclick = () => { if (!geoOK()) return; $('sheet').classList.add('hidden'); const c = f.coords; const m = c.reduce((a, p) => [a[0] + p[0] / c.length, a[1] + p[1] / c.length], [0, 0]); setFollow(false); centerOn(m[0], m[1]); showFeature(f); };
+  return r;
 }
 function fillLayers() {
-  const el = $('tab-layers'); el.innerHTML = `<div class="row wrap"><button id="lNew">${icon('plus')}Nouveau calque</button><button id="lImp">${icon('download')}Importer</button><button id="lExpAll">${icon('share')}Tout exporter</button></div>`;
+  const el = $('tab-layers'); el.innerHTML = `<div class="row wrap"><button id="lNew">${icon('plus')}Nouveau groupe</button><button id="lImp">${icon('download')}Importer</button><button id="lExpAll">${icon('share')}Tout exporter</button></div>`;
+  const all = feats.filter(f => f !== recording);
   for (const l of layers) {
-    const fs = feats.filter(f => f.layerId === l.id && f !== recording);
+    const fs = all.filter(f => f.groupId === l.id);
     const d = document.createElement('div'); d.className = 'lyr';
-    d.innerHTML = `<div class="lyr-head"><input class="chk" type="checkbox" ${l.visible ? 'checked' : ''} title="Visible">
-      <div class="nm"><img src="${symbolPreview(l)}" width="26" height="26" alt=""><span class="n"></span> <small>(${fs.length})</small></div>
-      <button class="radio ${l.id === settings.activeLayer ? 'on' : ''}" title="Calque actif"></button>
+    d.innerHTML = `<div class="lyr-head"><input class="chk" type="checkbox" ${l.visible !== false ? 'checked' : ''} title="Groupe visible">
+      <div class="nm"><span class="gi">${icon('layers')}</span><span class="n"></span> <small>(${fs.length})</small></div>
+      <button class="ib more" title="Options du groupe">${icon('menu')}</button>
       <button class="ib exp">${icon(expanded.has(l.id) ? 'chevU' : 'chevD')}</button></div>`;
     d.querySelector('.n').textContent = l.name;
     d.querySelector('input').onchange = (e) => { l.visible = e.target.checked; saveLayer(l); requestDraw(); };
-    d.querySelector('.radio').onclick = () => { settings.activeLayer = l.id; saveSettings(); fillLayers(); };
-    d.querySelector('.nm').onclick = async () => { await editLayer(l); fillLayers(); };
-    d.querySelector('.exp').onclick = () => { expanded.has(l.id) ? expanded.delete(l.id) : expanded.add(l.id); fillLayers(); };
+    const tog = () => { expanded.has(l.id) ? expanded.delete(l.id) : expanded.add(l.id); fillLayers(); };
+    d.querySelector('.nm').onclick = tog; d.querySelector('.exp').onclick = tog;
+    d.querySelector('.more').onclick = async () => { await editGroup(l); fillLayers(); };
     if (expanded.has(l.id)) {
-      if (!fs.length) { const p = document.createElement('div'); p.className = 'feat'; p.innerHTML = '<span class="hint">Vide</span>'; d.appendChild(p); }
-      for (const f of fs.sort((a, b) => b.t - a.t)) {
-        const r = document.createElement('div'); r.className = 'feat';
-        const ic = { point: 'pin', line: f.track ? 'line' : 'line', polygon: 'polygon' }[f.geom];
-        const sub = f.geom === 'point' ? fmtCoord(f.coords[0][0], f.coords[0][1]) : f.geom === 'line' ? fmtDist(lineLen(f.coords)) : fmtArea(polyArea(f.coords));
-        r.innerHTML = `<span class="gi">${icon(ic)}</span><div class="t"><span></span><small>${escapeHtml(sub)}</small></div><button>Voir</button>`;
-        r.querySelector('.t span').textContent = f.name;
-        r.querySelector('button').onclick = () => { if (!geoOK()) return; $('sheet').classList.add('hidden'); const c = f.coords; const m = c.reduce((a, p) => [a[0] + p[0] / c.length, a[1] + p[1] / c.length], [0, 0]); setFollow(false); centerOn(m[0], m[1]); showFeature(f); };
-        d.appendChild(r);
-      }
+      if (!fs.length) { const p = document.createElement('div'); p.className = 'feat sub'; p.innerHTML = '<span class="hint">Vide</span>'; d.appendChild(p); }
+      for (const f of fs.sort((a, b) => b.t - a.t)) d.appendChild(featRow(f, true));
     }
     el.appendChild(d);
   }
-  const h = document.createElement('p'); h.className = 'hint'; h.textContent = 'Touche un calque pour changer son style, le renommer, l\'exporter ou le supprimer. Le rond à droite désigne le calque actif, où vont les nouveaux éléments. Les calques sont communs à toutes les cartes.';
+  const loose = all.filter(f => !groupOf(f)).sort((a, b) => b.t - a.t);
+  if (loose.length) { const t = document.createElement('div'); t.className = 'hint'; t.style.margin = '12px 0 4px'; t.textContent = layers.length ? 'Sans groupe' : 'Mes éléments'; el.appendChild(t); }
+  for (const f of loose) el.appendChild(featRow(f, false));
+  if (!all.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Aucun élément. Ajoute des points, lignes ou polygones avec le bouton +.'; el.appendChild(p); }
+  const h = document.createElement('p'); h.className = 'hint'; h.textContent = 'Chaque élément a son propre style : touche-le pour le modifier. Les groupes servent seulement à les ranger, les afficher ou les exporter ensemble.';
   el.appendChild(h);
-  $('lNew').onclick = async () => { await editLayer(null); fillLayers(); };
+  $('lNew').onclick = async () => { const id = await resolveGroup('__new'); if (id) { expanded.add(id); fillLayers(); } };
   $('lImp').onclick = () => $('layerFileInput').click();
   $('lExpAll').onclick = () => exportDialog(null);
 }
-async function editLayer(l) {
-  const isNew = !l; l = l || { id: uid(), name: 'Calque ' + (layers.length + 1), ...defStyle(PALETTE[(layers.length * 3 + 5) % 10]), visible: true, created: Date.now() };
-  const r = await form({ title: isNew ? 'Nouveau calque' : 'Calque', html: '<div class="preview" id="stylePrev"></div>', fields: [
-    { id: 'name', label: 'Nom', value: l.name },
-    { id: 'color', label: 'Couleur', type: 'color', value: l.color },
-    { id: 'symbol', label: 'Symbole des points', type: 'select', options: SYMBOLS, value: l.symbol },
-    { id: 'size', label: 'Taille des symboles', type: 'select', options: [['0.75', 'Petit'], ['1', 'Moyen'], ['1.35', 'Grand']], value: String([0.75, 1, 1.35].reduce((a, b) => (Math.abs(b - l.size) < Math.abs(a - l.size) ? b : a))) },
-    { id: 'width', label: 'Épaisseur des lignes', type: 'select', options: [['1.5', 'Fine'], ['3', 'Moyenne'], ['5', 'Épaisse'], ['8', 'Très épaisse']], value: String([1.5, 3, 5, 8].reduce((a, b) => (Math.abs(b - l.width) < Math.abs(a - l.width) ? b : a))) },
-    { id: 'dash', label: 'Type de trait', type: 'select', options: DASHES, value: l.dash },
-    { id: 'fill', label: 'Remplissage des polygones', type: 'select', options: [['0', 'Aucun'], ['0.15', 'Léger'], ['0.3', 'Moyen'], ['0.5', 'Fort']], value: String([0, 0.15, 0.3, 0.5].reduce((a, b) => (Math.abs(b - l.fill) < Math.abs(a - l.fill) ? b : a))) }],
-    onChange: (v, body) => { const p = body.querySelector('#stylePrev'); p.innerHTML = ''; const c = stylePreview({ color: v.color, symbol: v.symbol, size: +v.size, width: +v.width, dash: v.dash, fill: +v.fill }); c.style.width = '300px'; c.style.height = '70px'; p.appendChild(c); },
-    buttons: isNew ? [{ label: 'Créer', value: 'ok', cls: 'pri', icon: 'check' }]
-      : [{ label: 'Enregistrer', value: 'ok', cls: 'pri', icon: 'check' }, { label: 'Exporter', value: 'exp', icon: 'share' }, { label: 'Voir tout', value: 'zoom', icon: 'target' }, { label: 'Supprimer', value: 'del', cls: 'danger', icon: 'trash' }] });
-  if (!r) return null;
-  const v = r.values;
-  Object.assign(l, { name: v.name || l.name, color: v.color, symbol: v.symbol, size: +v.size, width: +v.width, dash: v.dash, fill: +v.fill });
-  if (isNew) layers.push(l);
-  await saveLayer(l); requestDraw();
+async function cadastreWarning() {
+  const r = await form({ title: 'Cadastre : à titre indicatif', html: `<p>Les lots du cadastre affichés ici viennent d'un service public simplifié. Leur position sur la carte peut être décalée de plusieurs mètres par rapport au terrain et au plan cadastral officiel.</p><p><b>Ils servent à titre indicatif seulement</b> : ils ne remplacent pas le registre foncier ni un certificat de localisation, et ne doivent pas servir à établir une limite de propriété. Seul un arpenteur-géomètre peut le faire.</p>`,
+    fields: [{ id: 'never', label: 'Ne plus afficher cet avertissement', type: 'check', value: false }], buttons: [{ label: 'J\'ai compris', value: 'ok', cls: 'pri' }] });
+  if (!r) return false;
+  if (r.values.never) { settings.cadWarn = false; saveSettings(); }
+  return true;
+}
+async function editGroup(l) {
+  const fs = feats.filter(f => f.groupId === l.id);
+  const r = await form({ title: 'Groupe', fields: [{ id: 'name', label: 'Nom', value: l.name }],
+    html: `<p class="hint">${fs.length} élément${fs.length > 1 ? 's' : ''}. Le style se règle élément par élément.</p>`,
+    buttons: [{ label: 'Enregistrer', value: 'ok', cls: 'pri', icon: 'check' }, { label: 'Exporter', value: 'exp', icon: 'share' }, { label: 'Voir tout', value: 'zoom', icon: 'target' }, { label: 'Dissocier', value: 'ungroup', icon: 'layers' }, { label: 'Supprimer', value: 'del', cls: 'danger', icon: 'trash' }] });
+  if (!r) return;
+  l.name = r.values.name || l.name; await saveLayer(l);
   if (r.action === 'exp') await exportDialog(l);
-  if (r.action === 'zoom') { $('sheet').classList.add('hidden'); zoomToFeats(feats.filter(f => f.layerId === l.id)); }
-  if (r.action === 'del') {
-    if (layers.length <= 1) { toast('Il faut garder au moins un calque'); return l; }
-    const n = feats.filter(f => f.layerId === l.id).length;
-    if (!(await confirmBox(`Supprimer « ${l.name} » et ses ${n} éléments ?`))) return l;
-    for (const f of feats.filter(f => f.layerId === l.id)) await dbDel('feats', f.id);
-    feats = feats.filter(f => f.layerId !== l.id); layers = layers.filter(x => x !== l); await dbDel('layers', l.id);
-    if (settings.activeLayer === l.id) { settings.activeLayer = layers[0].id; saveSettings(); }
-    requestDraw(); hidePopup(); return null;
+  if (r.action === 'zoom') { $('sheet').classList.add('hidden'); zoomToFeats(fs); }
+  if (r.action === 'ungroup' || r.action === 'del') {
+    if (r.action === 'del' && fs.length && !(await confirmBox(`Supprimer « ${l.name} » et ses ${fs.length} éléments ?`))) return;
+    for (const f of fs) { if (r.action === 'del') { await dbDel('feats', f.id); } else { f.groupId = null; await saveFeat(f); } }
+    if (r.action === 'del') feats = feats.filter(f => f.groupId !== l.id);
+    layers = layers.filter(x => x !== l); await dbDel('layers', l.id); requestDraw();
   }
-  return l;
 }
 function zoomToFeats(fs) {
   if (!fs.length || !geoOK()) return;
@@ -1891,14 +2104,14 @@ function zoomToFeats(fs) {
 }
 
 // ---- Export
-async function exportDialog(l) {
-  const r = await form({ title: l ? `Exporter « ${l.name} »` : 'Exporter tous les calques', fields: [
+async function exportDialog(l, only = null) {
+  const r = await form({ title: only ? `Exporter « ${only[0].name} »` : l ? `Exporter « ${l.name} »` : 'Exporter tous les éléments', fields: [
     { id: 'fmt', label: 'Format', type: 'select', value: 'kml', options: [['kml', 'KML (Google Earth, QGIS) — styles inclus'], ['geojson', 'GeoJSON (QGIS, ArcGIS)'], ['gpx', 'GPX (GPS, points et lignes)'], ['csv', 'CSV des points (lat/lon + E/N)']] }],
     buttons: [{ label: 'Exporter', value: 'ok', cls: 'pri' }] });
   if (!r) return;
-  const ls = l ? [l] : layers; const ids = new Set(ls.map(x => x.id));
-  const fs = feats.filter(f => ids.has(f.layerId) && f !== recording);
-  const base = l ? l.name : 'calques';
+  const fs = only || feats.filter(f => (l ? f.groupId === l.id : true) && f !== recording);
+  const ls = layers.filter(g => fs.some(f => f.groupId === g.id));
+  const base = only ? only[0].name : l ? l.name : 'elements';
   const stamp = new Date().toISOString().slice(0, 10);
   const name = `${base}_${stamp}`.replace(/[^\p{L}\p{N} ._-]/gu, '_');
   if (r.values.fmt === 'geojson') shareFile(name + '.geojson', toGeoJSON(fs), 'application/geo+json');
@@ -1912,7 +2125,7 @@ function toGeoJSON(fs) {
   return JSON.stringify({ type: 'FeatureCollection', features: fs.map(f => {
     const c = f.coords.map(p => (p[2] != null ? [p[0], p[1], p[2]] : [p[0], p[1]]));
     const geometry = f.geom === 'point' ? { type: 'Point', coordinates: c[0] } : f.geom === 'line' ? { type: 'LineString', coordinates: c } : { type: 'Polygon', coordinates: [[...c, c[0]]] };
-    const props = { name: f.name, note: f.note || '', layer: layerOf(f).name, date: iso(f.t) };
+    const st = styleOf(f), props = { name: f.name, note: f.note || '', groupe: groupOf(f)?.name || '', date: iso(f.t), couleur: st.color, ...(f.geom === 'point' ? { symbole: st.symbol } : { epaisseur: st.width, trait: st.dash }), ...(f.geom === 'polygon' ? { remplissage: st.fill } : {}) };
     if (f.geom === 'line') props.length_m = Math.round(lineLen(f.coords) * 100) / 100;
     if (f.geom === 'polygon') props.area_m2 = Math.round(polyArea(f.coords) * 100) / 100;
     if (f.acc != null) props.precision_m = Math.round(f.acc);
@@ -1924,17 +2137,16 @@ function kmlColor(hex, a = 'ff') { const h = hex.replace('#', ''); return a + h.
 function toKML(ls, fs, title) {
   const coords = (c) => c.map(p => `${p[0].toFixed(8)},${p[1].toFixed(8)}${p[2] != null ? ',' + p[2].toFixed(2) : ''}`).join(' ');
   let k = `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xmlEsc(title)}</name>\n`;
-  for (const l of ls) k += `<Style id="s${l.id}"><IconStyle><color>${kmlColor(l.color)}</color><scale>${l.size}</scale></IconStyle><LineStyle><color>${kmlColor(l.color)}</color><width>${l.width}</width></LineStyle><PolyStyle><color>${kmlColor(l.color, Math.round((l.fill ?? 0.25) * 255).toString(16).padStart(2, '0'))}</color></PolyStyle></Style>\n`;
-  for (const l of ls) {
-    k += `<Folder><name>${xmlEsc(l.name)}</name>\n`;
-    for (const f of fs.filter(f => f.layerId === l.id)) {
-      const g = f.geom === 'point' ? `<Point><coordinates>${coords(f.coords)}</coordinates></Point>`
-        : f.geom === 'line' ? `<LineString><tessellate>1</tessellate><coordinates>${coords(f.coords)}</coordinates></LineString>`
-        : `<Polygon><outerBoundaryIs><LinearRing><coordinates>${coords([...f.coords, f.coords[0]])}</coordinates></LinearRing></outerBoundaryIs></Polygon>`;
-      k += `<Placemark><name>${xmlEsc(f.name)}</name>${f.note ? `<description>${xmlEsc(f.note)}</description>` : ''}${f.t ? `<TimeStamp><when>${iso(f.t)}</when></TimeStamp>` : ''}<styleUrl>#s${l.id}</styleUrl>${g}</Placemark>\n`;
-    }
-    k += '</Folder>\n';
-  }
+  const pm = (f) => {
+    const l = styleOf(f);
+    const sty = `<Style><IconStyle><color>${kmlColor(l.color)}</color><scale>${l.size}</scale></IconStyle><LineStyle><color>${kmlColor(l.color)}</color><width>${l.width}</width></LineStyle><PolyStyle><color>${kmlColor(l.color, Math.round((l.fill ?? 0.25) * 255).toString(16).padStart(2, '0'))}</color></PolyStyle></Style>`;
+    const g = f.geom === 'point' ? `<Point><coordinates>${coords(f.coords)}</coordinates></Point>`
+      : f.geom === 'line' ? `<LineString><tessellate>1</tessellate><coordinates>${coords(f.coords)}</coordinates></LineString>`
+      : `<Polygon><outerBoundaryIs><LinearRing><coordinates>${coords([...f.coords, f.coords[0]])}</coordinates></LinearRing></outerBoundaryIs></Polygon>`;
+    return `<Placemark><name>${xmlEsc(f.name)}</name>${f.note ? `<description>${xmlEsc(f.note)}</description>` : ''}${f.t ? `<TimeStamp><when>${iso(f.t)}</when></TimeStamp>` : ''}${sty}${g}</Placemark>\n`;
+  };
+  for (const l of ls) { k += `<Folder><name>${xmlEsc(l.name)}</name>\n`; for (const f of fs.filter(f => f.groupId === l.id)) k += pm(f); k += '</Folder>\n'; }
+  for (const f of fs.filter(f => !ls.some(l => l.id === f.groupId))) k += pm(f);
   return k + '</Document></kml>\n';
 }
 function toGPX(fs) {
@@ -1947,11 +2159,11 @@ function toGPX(fs) {
   return g + '</gpx>\n';
 }
 function toCSV(fs) {
-  let s = 'calque;nom;latitude;longitude;altitude_gnss;precision_m;est;nord;systeme;note;date\n';
+  let s = 'groupe;nom;latitude;longitude;altitude_gnss;precision_m;est;nord;systeme;note;date\n';
   const q = (v) => (/[;"\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : (v ?? ''));
   for (const f of fs.filter(f => f.geom === 'point')) {
     const p = f.coords[0], pr = dispProj(p[0]); const [E, N] = pr.conv.forward([p[0], p[1]]);
-    s += [layerOf(f).name, f.name, p[1].toFixed(8), p[0].toFixed(8), p[2] != null ? p[2].toFixed(2) : '', f.acc != null ? Math.round(f.acc) : '', E.toFixed(3), N.toFixed(3), pr.name, f.note, iso(f.t)].map(q).join(';') + '\n';
+    s += [groupOf(f)?.name || '', f.name, p[1].toFixed(8), p[0].toFixed(8), p[2] != null ? p[2].toFixed(2) : '', f.acc != null ? Math.round(f.acc) : '', E.toFixed(3), N.toFixed(3), pr.name, f.note, iso(f.t)].map(q).join(';') + '\n';
   }
   return '﻿' + s;
 }
@@ -1971,10 +2183,11 @@ $('layerFileInput').addEventListener('change', async (e) => {
   try {
     const text = await file.text(); const items = parseVector(text, file.name);
     if (!items.length) return toast('Aucun point, ligne ou polygone trouvé');
-    const l = { id: uid(), name: file.name.replace(/\.[^.]+$/, ''), ...defStyle(['#2f80ed', '#2fb36b', '#e07b00', '#00a3a3'][layers.length % 4]), visible: true, created: Date.now() };
+    const l = { id: uid(), name: file.name.replace(/\.[^.]+$/, ''), visible: true, created: Date.now() };
     layers.push(l); await saveLayer(l);
-    for (const it of items) { const f = { id: uid(), layerId: l.id, t: Date.now(), note: '', ...it }; feats.push(f); await saveFeat(f); }
-    toast(`${items.length} éléments importés dans « ${l.name} »`); fillLayers(); requestDraw(); zoomToFeats(feats.filter(f => f.layerId === l.id));
+    const col = ['#2f80ed', '#2fb36b', '#e07b00', '#00a3a3'][layers.length % 4];
+    for (const it of items) { const f = { id: uid(), groupId: l.id, t: Date.now(), note: '', ...it }; f.style = it.style || fullStyle({ ...GEOM_DEF[f.geom], color: col }); feats.push(f); await saveFeat(f); }
+    expanded.add(l.id); toast(`${items.length} éléments importés dans le groupe « ${l.name} »`); fillLayers(); requestDraw(); zoomToFeats(feats.filter(f => f.groupId === l.id));
   } catch (err) { console.error(err); toast('Import impossible : ' + err.message, 4000); }
 });
 function parseVector(text, fname) {
@@ -2054,7 +2267,14 @@ async function fillBases() {
   mk('radio', 'base', !settings.base, 'Aucun fond', '', () => { settings.base = null; saveSettings(); applyView(); }, !isBase && !settings.underPdf);
   h('Superpositions');
   for (const [id, S] of Object.entries(SOURCES)) if (S.kind === 'overlay')
-    mk('checkbox', 'ov', settings.overlays.includes(id), S.name, `Interrogeable (touche la carte) · ${id === 'cadastre' ? 'visible à partir d\'environ 1:30 000' : id === 'trq' ? 'limites des zecs, réserves fauniques et parcs (Sépaq)' : 'visible à partir d\'environ 1:250 000'} · sur les PDF aussi`, (e) => {
+    mk('checkbox', 'ov', settings.overlays.includes(id), S.name, ({
+      cadastre: 'Interrogeable · visible à partir d\'environ 1:30 000 · titre indicatif seulement',
+      trq: 'Interrogeable · limites des zecs, réserves fauniques et parcs (Sépaq)',
+      geod: 'Interrogeable · visible à partir d\'environ 1:250 000',
+      hydro: 'Étiquettes seulement · idéal sur l\'imagerie satellite · visible à partir d\'environ 1:300 000',
+      nonna: 'Profondeurs du SHC (fleuve, golfe, côtes) · non destinée à la navigation',
+    })[id] || '', async (e) => {
+      if (e.target.checked && id === 'cadastre' && settings.cadWarn && !(await cadastreWarning())) { e.target.checked = false; return; }
       settings.overlays = e.target.checked ? [...new Set([...settings.overlays, id])] : settings.overlays.filter(x => x !== id); saveSettings(); requestDraw();
     });
   h('Hors ligne');
@@ -2206,29 +2426,18 @@ async function deleteZone(z) {
 }
 
 // ---- Infos carte et réglages
-function fillInfo() {
-  let info = '';
-  if (frame?.type === 'base') info = '<b>Carte de base</b> (Web Mercator)<br>Fond : ' + escapeHtml(SOURCES[settings.base]?.name || 'aucun');
-  else if (cur) {
-    const m = cur.meta; info = `<b>${escapeHtml(m.name)}</b><br>Page ${m.page} / ${m.numPages} · ${(m.size / 1048576).toFixed(1).replace('.', ',')} Mo`;
-    if (G) {
-      const ptm = 0.3528, sc = Math.hypot(G.M.p[1], G.M.q[1]);
-      info += `<br>Géoréférencement : ${G.kind}<br>Système : ${escapeHtml(G.crs.name)}${G.crs.code ? ' (EPSG:' + G.crs.code + ')' : ''}`;
-      if (!isGeographic(G.crs.def)) info += `<br>Échelle approx. 1:${Math.round(1000 / (sc * ptm)).toLocaleString('fr-CA')}`;
-      info += `<br>Résidu de calage : ${(G.M.rmsPt * ptm).toFixed(2).replace('.', ',')} mm sur la page`;
-    } else info += '<br>Aucun géoréférencement détecté';
-  }
-  const nb = { point: 0, line: 0, polygon: 0 }; feats.forEach(f => nb[f.geom]++);
-  info += `<br><br>Calques : ${layers.length} · ${nb.point} points · ${nb.line} lignes/traces · ${nb.polygon} polygones`;
-  $('tab-info').innerHTML = `<div class="mapinfo">${info}</div>`;
-}
 function fillSettings() {
   $('setFmt').value = settings.fmt; $('setDecl').value = settings.decl; $('setRot').checked = settings.rot;
   $('setLabels').checked = settings.labels; $('setCache').checked = settings.cache;
   $('setTheme').value = settings.theme || 'light';
+  $('setCompass').checked = settings.compass; $('setTrackBtn').checked = settings.trackBtn; $('setAwake').checked = settings.keepAwake; $('setCadWarn').checked = settings.cadWarn;
   $('verInfo').textContent = 'Groma v' + APP_VERSION;
 }
-$('setTheme').onchange = (e) => { settings.theme = e.target.value; saveSettings(); applyTheme(); };
+$('setTheme').onchange = (e) => { settings.theme = e.target.value; saveSettings(); applyTheme(); toast('La barre d\'état du téléphone suit le thème au prochain lancement de l\'app', 3500); };
+$('setCompass').onchange = (e) => { settings.compass = e.target.checked; saveSettings(); };
+$('setTrackBtn').onchange = (e) => { settings.trackBtn = e.target.checked; saveSettings(); syncTrackUi(); };
+$('setAwake').onchange = (e) => { settings.keepAwake = e.target.checked; saveSettings(); };
+$('setCadWarn').onchange = (e) => { settings.cadWarn = e.target.checked; saveSettings(); };
 $('setFmt').onchange = (e) => { settings.fmt = e.target.value; saveSettings(); requestDraw(); };
 $('setDecl').onchange = (e) => { settings.decl = parseFloat(String(e.target.value).replace(',', '.')) || 0; saveSettings(); };
 $('setRot').onchange = (e) => { settings.rot = e.target.checked; saveSettings(); if (!settings.rot) animateRot(0); };
@@ -2240,7 +2449,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').ca
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 loadData().then(renderList);
 navigator.geolocation?.getCurrentPosition?.((p) => { lastFix = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }; renderList(); }, () => {}, { maximumAge: 600000, timeout: 20000 });
-window.__gpt = { identifyAt, view, get frame() { return frame; }, get feats() { return feats; }, get layers() { return layers; }, w2s: (a, b) => w2s(a, b), s2w: (a, b) => s2w(a, b), centerPt, applyView, zoomRotAt, toGeoJSON, toKML, toGPX, toCSV, parseVector, extractGeoref };
+window.__gpt = { identifyAt, view, get frame() { return frame; }, get feats() { return feats; }, get layers() { return layers; }, get settings() { return settings; }, w2s: (a, b) => w2s(a, b), s2w: (a, b) => s2w(a, b), centerPt, applyView, zoomRotAt, toGeoJSON, toKML, toGPX, toCSV, parseVector, extractGeoref };
 
 // ============================================================ Cartes perso : pyramide de tuiles locale (+ export GeoPDF à la demande)
 const WKT_3857 = 'PROJCS["WGS 84 / Pseudo-Mercator",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Mercator_1SP"],PARAMETER["central_meridian",0],PARAMETER["scale_factor",1],PARAMETER["false_easting",0],PARAMETER["false_northing",0],UNIT["metre",1],AUTHORITY["EPSG","3857"]]';
@@ -2278,7 +2487,7 @@ async function createMapDialog({ bounds, poly }) {
     { id: 'name', label: 'Nom', value: 'Carte ' + new Date().toLocaleDateString('fr-CA') },
     { id: 'base', label: 'Fond', type: 'select', value: baseDef, options: [...okSrc.filter(([, S]) => S.kind === 'base').map(([id, S]) => [id, `${S.name} (détail natif z${S.zmax})`]), ['', 'Aucun (blanc)']] },
     ...okSrc.filter(([, S]) => S.kind === 'overlay').map(([id, S]) => ({ id: 'ov_' + id, label: S.name, type: 'check', value: settings.overlays.includes(id) })),
-    { id: 'feats', label: 'Inclure mes calques visibles', type: 'check', value: true },
+    { id: 'feats', label: 'Inclure mes éléments visibles', type: 'check', value: true },
     { id: 'z', label: 'Détail (au-delà du détail natif du fond, l\'image est agrandie)', type: 'select', options: zOpts, value: zOpts[0][0] }],
     buttons: [{ label: 'Créer', value: 'ok', cls: 'pri', icon: 'check' }] });
   if (!r) return;
@@ -2306,17 +2515,17 @@ function tileInsidePoly(x, y, n, poly) {
   return !poly.some(p => p[0] > w && p[0] < e && p[1] > ss && p[1] < nn);
 }
 // Niveaux inférieurs : réduction des tuiles enfants, fond transparent là où il n'y a rien
-async function buildPyramid(sid, z, tiles) {
+async function buildPyramid(sid, z, tiles, TS = 256) {
   let level = tiles.map(([x, y]) => [x, y]), zmin = z, bytes = 0;
   for (let zz = z - 1; zz >= Math.max(3, z - 10) && level.length > 1; zz--) {
     const parents = [...new Map(level.map(([x, y]) => [`${x >> 1}_${y >> 1}`, [x >> 1, y >> 1]])).values()];
     let n = 0;
     for (const [px, py] of parents) {
-      const c = document.createElement('canvas'); c.width = c.height = 256; const ctx = c.getContext('2d');
+      const c = document.createElement('canvas'); c.width = c.height = TS; const ctx = c.getContext('2d'); const h = TS / 2;
       let opaque = 0;
       for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
         const rec = await dbGet('tiles', `${sid}:0/${zz + 1}/${px * 2 + dx}/${py * 2 + dy}`);
-        if (rec) { if (rec.blob.type === 'image/jpeg') opaque++; const bm = await createImageBitmap(rec.blob); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bm, dx * 128, dy * 128, 128, 128); bm.close?.(); }
+        if (rec) { if (rec.blob.type === 'image/jpeg') opaque++; const bm = await createImageBitmap(rec.blob); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bm, dx * h, dy * h, h, h); bm.close?.(); }
       }
       const blob = opaque === 4 ? await toJpeg(c) : await toPng(c); bytes += blob.size;
       await dbPut('tiles', { k: `${sid}:0/${zz}/${px}/${py}`, blob, t: Date.now() });
@@ -2333,7 +2542,7 @@ async function tileMapThumb(sid, B, zmin, zmax) {
   const c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
   for (let x = Math.floor(a[0] / 256); x <= Math.floor(b[0] / 256); x++) for (let y = Math.floor(a[1] / 256); y <= Math.floor(b[1] / 256); y++) {
     const rec = await dbGet('tiles', `${sid}:0/${z}/${x}/${y}`); if (!rec) continue;
-    const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, x * 256 - a[0], y * 256 - a[1]); bm.close?.();
+    const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, x * 256 - a[0], y * 256 - a[1], 256, 256); bm.close?.();
   }
   const s = Math.min(1, 160 / Math.max(W, H)), t = document.createElement('canvas'); t.width = Math.max(1, Math.round(W * s)); t.height = Math.max(1, Math.round(H * s));
   t.getContext('2d').drawImage(c, 0, 0, t.width, t.height); return t.toDataURL('image/jpeg', 0.75);
@@ -2361,26 +2570,41 @@ async function repairTileMap(m) {
   } finally { busy(false); }
 }
 const toJpeg = (c, q = 0.88) => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('image illisible (source bloquée ?)'))), 'image/jpeg', q));
+const CM_TS = 512; // tuiles des cartes perso en double résolution (nettes sur écran Retina)
 async function composeTile(srcs, z, x, y, poly, withFeats, cache) {
-  const c = document.createElement('canvas'); c.width = c.height = 256; const ctx = c.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 256, 256);
+  const TS = CM_TS, c = document.createElement('canvas'); c.width = c.height = TS; const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, TS, TS); ctx.imageSmoothingQuality = 'high';
   let got = 0, want = 0;
-  for (const id of srcs) {
-    const S = SOURCES[id];
-    if (S.vector) { const zv = Math.max(5, Math.min(11, z - 2)), kk = 2 ** Math.max(0, z - zv); want++; const t = await trqPreload(zv, x >> Math.max(0, z - zv), y >> Math.max(0, z - zv)); if (t.st === 'ok') got++;
-      const ox = x * 256, oy = y * 256; trqDrawOn(ctx, (lon, lat) => { const p = mercPx(lon, lat, z); return [p[0] - ox, p[1] - oy]; }, z, x, y, x, y); continue; }
-    const zt = Math.min(z, S.printMax ?? S.zmax); if (zt < S.zmin) continue;
-    const dz = z - zt, k = 2 ** dz, px = x >> dz, py = y >> dz, sub = 256 / k, sx = (x - (px << dz)) * sub, sy = (y - (py << dz)) * sub;
-    for (let i = 0; i < nUrls(S); i++) {
-      want++;
-      const key = `${id}:${i}/${zt}/${px}/${py}`;
-      let bm = cache.get(key);
-      if (bm === undefined) { bm = await tileBitmap(id, i, zt, px, py).catch(() => null); cache.set(key, bm); if (cache.size > 300) cache.delete(cache.keys().next().value); }
-      if (bm) { got++; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bm, sx, sy, sub, sub, 0, 0, 256, 256); }
-    }
-  }
   const ox = x * 256, oy = y * 256;
   const toPx = (lon, lat) => { const p = mercPx(lon, lat, z); return [p[0] - ox, p[1] - oy]; };
+  const bmOf = async (id, i, zt, tx, ty) => {
+    const key = `${id}:${i}/${zt}/${tx}/${ty}`; let bm = cache.get(key);
+    if (bm === undefined) { bm = await tileBitmap(id, i, zt, tx, ty).catch(() => null); cache.set(key, bm); if (cache.size > 400) cache.delete(cache.keys().next().value); }
+    return bm;
+  };
+  for (const id of srcs) {
+    const S = SOURCES[id];
+    if (S.vector) {
+      ctx.save(); ctx.scale(TS / 256, TS / 256);
+      if (S.drawOn) { want++; if (await S.drawOn(ctx, z, x, y, toPx)) got++; }
+      else { const zv = Math.max(5, Math.min(11, z - 2)); want++; const t = await trqPreload(zv, x >> Math.max(0, z - zv), y >> Math.max(0, z - zv)); if (t.st === 'ok') got++; trqDrawOn(ctx, toPx, z, x, y, x, y); }
+      ctx.restore(); continue;
+    }
+    // niveau source : un cran plus détaillé que la carte (2 × 2 tuiles) si la source le permet
+    const zt = Math.min(z + Math.log2(TS / 256), S.printMax ?? S.zmax); if (zt < S.zmin) continue;
+    for (let i = 0; i < nUrls(S); i++) {
+      if (zt >= z) {
+        const d = zt - z, n = 2 ** d, sz = TS / n;
+        for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { want++; const bm = await bmOf(id, i, zt, x * n + a, y * n + b); if (bm) { got++; ctx.drawImage(bm, 0, 0, bm.width, bm.height, a * sz, b * sz, sz, sz); } }
+      } else {
+        const dz = z - zt, k = 2 ** dz, px = x >> dz, py = y >> dz; want++;
+        const bm = await bmOf(id, i, zt, px, py); if (!bm) continue; got++;
+        const sub = bm.width / k, sx = (x - (px << dz)) * sub, sy = (y - (py << dz)) * sub;
+        ctx.drawImage(bm, sx, sy, sub, sub, 0, 0, TS, TS);
+      }
+    }
+  }
+  ctx.save(); ctx.scale(TS / 256, TS / 256);
   if (srcs.includes('cadastre')) { try { await cadlDrawOn(ctx, z, x, y, toPx); } catch (e) { console.warn(e); } }
   let edge = false;
   if (poly) {
@@ -2392,9 +2616,10 @@ async function composeTile(srcs, z, x, y, poly, withFeats, cache) {
       ctx.fill('evenodd'); ctx.restore();
     }
     ctx.beginPath(); poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
-    ctx.lineWidth = 2.5; ctx.strokeStyle = '#1f2328'; ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = '#1f2328'; ctx.stroke();
   }
   if (withFeats) drawFeatsOn(ctx, toPx, 256, 256);
+  ctx.restore();
   return { canvas: c, got, want, edge };
 }
 async function buildCustomMap({ name, B, poly, z, srcs, withFeats }) {
@@ -2410,9 +2635,9 @@ async function buildCustomMap({ name, B, poly, z, srcs, withFeats }) {
     if (++done % 10 === 0) $('busyText').textContent = `Carte : ${done} / ${tiles.length} tuiles (zoom ${z})…`; } };
   await Promise.all(Array.from({ length: 4 }, work));
   if (want && !got) { await dbDelPrefix('tiles', sid + ':'); throw new Error('aucune tuile source disponible (hors ligne ou service bloqué)'); }
-  const { zmin, bytes: pb } = await buildPyramid(sid, z, tiles); bytes += pb;
+  const { zmin, bytes: pb } = await buildPyramid(sid, z, tiles, CM_TS); bytes += pb;
   const thumb = await tileMapThumb(sid, B, zmin, z);
-  const meta = { id, v: 2, name, kind: 'tiles', B, poly, zmin, zmax: z, srcs, withFeats, size: bytes, count: done, added: Date.now(), thumb,
+  const meta = { id, v: 3, ts: CM_TS, name, kind: 'tiles', B, poly, zmin, zmax: z, srcs, withFeats, size: bytes, count: done, added: Date.now(), thumb,
     attr: [...new Set(srcs.map(s => SOURCES[s]?.attr))].join(' · '), geo: { crs: { name: 'Web Mercator (tuiles)' } } };
   await dbPut('maps', meta); registerCustomSource(meta);
   busy(false);
@@ -2422,7 +2647,7 @@ async function buildCustomMap({ name, B, poly, z, srcs, withFeats }) {
   if (rr?.action === 'share') exportTileMapPdf(meta);
 }
 async function openTileMap(m) {
-  if (m.v !== 2) await repairTileMap(m);
+  if (!m.v || m.v < 2) await repairTileMap(m);
   registerCustomSource(m);
   showMapView(m.name, true);
   cur = null; G = null; frame = mercFrame(); frame.baseOverride = 'cm_' + m.id; frame.tileMap = m; frameGen++;
@@ -2433,7 +2658,8 @@ async function openTileMap(m) {
 }
 async function exportTileMapPdf(m) {
   const sid = 'cm_' + m.id, MAXPX = 36e6;
-  const dims = (zz) => { const a = mercPx(m.B.w, m.B.n, zz), b = mercPx(m.B.e, m.B.s, zz); return [Math.ceil(b[0] - a[0]), Math.ceil(b[1] - a[1]), a]; };
+  const TS = m.ts || 256, sc0 = TS / 256;
+  const dims = (zz) => { const a = mercPx(m.B.w, m.B.n, zz).map(v => v * sc0), b = mercPx(m.B.e, m.B.s, zz).map(v => v * sc0); return [Math.ceil(b[0] - a[0]), Math.ceil(b[1] - a[1]), a]; };
   let z = m.zmax;
   while (z > m.zmin && dims(z)[0] * dims(z)[1] > MAXPX) z--;
   const [W, H, o] = dims(z);
@@ -2449,9 +2675,9 @@ async function exportTileMapPdf(m) {
       const bw = Math.min(BLOCK, W - X0), bh = Math.min(BLOCK, H - Y0);
       const c = document.createElement('canvas'); c.width = bw; c.height = bh; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, bw, bh);
       const ox = o[0] + X0, oy = o[1] + Y0;
-      for (let x = Math.floor(ox / 256); x <= Math.floor((ox + bw - 1) / 256); x++) for (let y = Math.floor(oy / 256); y <= Math.floor((oy + bh - 1) / 256); y++) {
+      for (let x = Math.floor(ox / TS); x <= Math.floor((ox + bw - 1) / TS); x++) for (let y = Math.floor(oy / TS); y <= Math.floor((oy + bh - 1) / TS); y++) {
         const rec = await dbGet('tiles', `${sid}:0/${z}/${x}/${y}`); if (!rec) continue;
-        const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, x * 256 - ox, y * 256 - oy); bm.close?.();
+        const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, x * TS - ox, y * TS - oy, TS, TS); bm.close?.();
       }
       $('busyText').textContent = `Export GeoPDF : bloc ${++bi} / ${nb}…`;
       const img = await doc.embedJpg(await (await toJpeg(c)).arrayBuffer());
@@ -2460,7 +2686,7 @@ async function exportTileMapPdf(m) {
     }
     page.drawRectangle({ x: ix, y: iy, width: iw, height: ih, borderColor: PDFLib.rgb(0.2, 0.2, 0.2), borderWidth: 0.6 });
     const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica), fontB = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
-    const lat0 = (m.B.s + m.B.n) / 2, mPerPt = (156543.034 * Math.cos(lat0 * D2R) / 2 ** z) * (dpi / 72), sc = Math.round(mPerPt / 0.000352778);
+    const lat0 = (m.B.s + m.B.n) / 2, mPerPt = (156543.034 * Math.cos(lat0 * D2R) / 2 ** z / sc0) * (dpi / 72), sc = Math.round(mPerPt / 0.000352778);
     const safe = (t) => String(t).replace(/[^ -ÿ]/g, '');
     page.drawText(safe(m.name), { x: mg, y: mg + 26, size: 12, font: fontB });
     page.drawText(safe(`Échelle 1:${sc.toLocaleString('fr-CA').replace(/\s/g, ' ')} (impression à 100 %) · WGS 84 / Pseudo-Mercator (EPSG:3857) · ${new Date(m.added).toLocaleDateString('fr-CA')}`), { x: mg, y: mg + 13, size: 7.5, font });
@@ -2470,7 +2696,7 @@ async function exportTileMapPdf(m) {
     page.drawRectangle({ x: bx0, y: by0, width: bl / 2, height: 4, color: PDFLib.rgb(0.1, 0.1, 0.1) });
     page.drawRectangle({ x: bx0 + bl / 2, y: by0, width: bl / 2, height: 4, color: PDFLib.rgb(1, 1, 1), borderColor: PDFLib.rgb(0.1, 0.1, 0.1), borderWidth: 0.5 });
     page.drawText(nice >= 1000 ? nice / 1000 + ' km' : nice + ' m', { x: bx0 + bl - 18, y: by0 + 7, size: 7, font });
-    const [lonL, latT] = pxLonLat(o[0], o[1], z), [lonR, latB] = pxLonLat(o[0] + W, o[1] + H, z);
+    const [lonL, latT] = pxLonLat(o[0] / sc0, o[1] / sc0, z), [lonR, latB] = pxLonLat((o[0] + W) / sc0, (o[1] + H) / sc0, z);
     const cx = doc.context;
     const gcs = cx.obj({ Type: 'PROJCS', EPSG: 3857, WKT: PDFLib.PDFString.of(WKT_3857) });
     const measure = cx.obj({ Type: 'Measure', Subtype: 'GEO', Bounds: [0, 0, 0, 1, 1, 1, 1, 0], LPTS: [0, 0, 0, 1, 1, 1, 1, 0], GPTS: [latB, lonL, latT, lonL, latT, lonR, latB, lonR], GCS: gcs, PDU: ['M', 'SQM', 'DEG'] });
@@ -2482,17 +2708,16 @@ async function exportTileMapPdf(m) {
   } catch (e) { busy(false); toast('Export impossible : ' + e.message, 5000); }
 }
 function drawFeatsOn(ctx, toPx, W, H) {
-  const vis = new Set(layers.filter(l => l.visible).map(l => l.id));
   for (const pass of ['polygon', 'line']) for (const f of feats) {
-    if (f.geom !== pass || !vis.has(f.layerId) || f.coords.length < 2) continue;
-    const l = layerOf(f); ctx.beginPath(); f.coords.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+    if (f.geom !== pass || !featVisible(f) || f.coords.length < 2) continue;
+    const l = styleOf(f); ctx.beginPath(); f.coords.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
     if (pass === 'polygon') { ctx.closePath(); ctx.globalAlpha = l.fill; ctx.fillStyle = l.color; ctx.fill(); ctx.globalAlpha = 1; }
     ctx.setLineDash(dashOf(l)); ctx.lineWidth = l.width; ctx.strokeStyle = l.color; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(); ctx.setLineDash([]);
   }
   ctx.font = '600 13px sans-serif';
   for (const f of feats) {
-    if (f.geom !== 'point' || !vis.has(f.layerId)) continue;
-    const l = layerOf(f), [x, y] = toPx(f.coords[0][0], f.coords[0][1]); if (x < -150 || y < -40 || x > W + 40 || y > H + 40) continue;
+    if (f.geom !== 'point' || !featVisible(f)) continue;
+    const l = styleOf(f), [x, y] = toPx(f.coords[0][0], f.coords[0][1]); if (x < -150 || y < -40 || x > W + 40 || y > H + 40) continue;
     drawSymbol(ctx, l.symbol, x, y, l.color, l.size);
     if (settings.labels) { const dy = l.symbol === 'pin' || l.symbol === 'flag' ? -16 : 4; ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.strokeText(f.name, x + 10, y + dy); ctx.fillStyle = '#111'; ctx.fillText(f.name, x + 10, y + dy); }
   }

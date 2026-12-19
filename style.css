@@ -85,27 +85,28 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .info{position:absolute;left:0;right:0;bottom:0;padding:0 0 calc(var(--sb) + 2px);background:var(--glass);border-top:1px solid var(--line);z-index:4;font-variant-numeric:tabular-nums;transition:transform .2s}
 .handle{height:14px;display:flex;align-items:center;justify-content:center;touch-action:none}
 .handle span{width:36px;height:4px;border-radius:2px;background:var(--line)}
-.mini{display:none;font-size:12.5px;color:var(--mut);padding:0 14px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini{display:none;font-size:14px;color:var(--txt);padding:2px 14px 8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;touch-action:none}
+.mini b{color:var(--mut);font-weight:500;margin-left:6px}
+.mini .rec{color:var(--red);margin-left:8px;font-weight:600}
 .info.min .mini{display:block}
-.info.min .pages,.info.min .dots{display:none}
-.pages{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-.pages::-webkit-scrollbar{display:none}
-.page{flex:0 0 100%;scroll-snap-align:start;padding:0 12px}
-.prow{display:flex;align-items:center;gap:7px;min-height:24px;font-size:13.5px}
+.info.min .full{display:none}
+.full{height:calc(33vh - 14px);min-height:220px;max-height:330px;display:flex;flex-direction:column;padding:0 12px 4px}
+.prow{display:flex;align-items:center;gap:7px;min-height:26px;font-size:13.5px}
+.prow.c{justify-content:center}
+.prow.c .pv{flex:0 1 auto}
 .pi{color:var(--ico);display:flex}
 .pi svg.i{width:16px;height:16px}
 .pv{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
 .pa{color:var(--mut);font-size:12.5px;white-space:nowrap}
-.instr{display:grid;grid-template-columns:1.35fr 1fr 1fr 1fr;gap:2px 8px;padding-bottom:2px}
+.instr2{flex:1;min-height:0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px}
+.instr2 .side{display:flex;flex-direction:column;gap:8px}
+.instr2 .side:last-child{text-align:right}
+.rosebox{height:100%;aspect-ratio:1;max-height:190px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.rose2{width:100%;height:100%}
 .cell{display:flex;flex-direction:column;justify-content:center;min-height:24px}
-.cell b{font-size:14px;font-weight:600}
+.cell b{font-size:15px;font-weight:600}
 .cell small{font-size:10.5px;color:var(--mut)}
-.cell.rose{grid-row:span 2;flex-direction:row;align-items:center;gap:6px}
-.cell.rose div{display:flex;flex-direction:column}
-#roseG{transition:transform .15s;transform-origin:20px 20px}
-.dots{display:flex;justify-content:center;gap:5px;padding:3px 0 2px}
-.dots span{width:5px;height:5px;border-radius:50%;background:#c9cdd3}
-.dots span.on{background:var(--ico)}
+.recdot{position:absolute;left:12px;top:calc(var(--st) + 62px);z-index:4;background:var(--red);color:#fff;font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;box-shadow:0 2px 6px var(--shadow)}
 
 .banner{position:absolute;left:10px;right:64px;top:calc(var(--st) + 62px);z-index:4;
   background:#fff4e5;color:#6b4500;border:1px solid #f3d9a8;padding:7px 11px;border-radius:10px;font-size:13px}
@@ -209,3 +210,17 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .popup.mini #popText,.popup.mini #popBtns{display:none}
 .popup.mini #popHead{margin-bottom:-2px}
 #popHead{-webkit-user-select:none;user-select:none}
+
+/* choix visuels (symbole, taille, épaisseur, trait, remplissage) */
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.seg button{padding:3px;min-width:48px;height:40px;border-radius:9px;background:var(--surf);border:1px solid var(--line)}
+.seg button img{height:32px;display:block}
+.seg button.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc);background:var(--accbg)}
+.feat input.chk,.feat img{flex:none}
+.feat img{cursor:pointer}
+.feat .t{cursor:pointer}
+.feat:not(.sub){padding-left:0}
+.lyr-head .gi{color:var(--ico);display:flex}
+/* réglages plein écran */
+#settingsView{background:var(--bg)}
+.setmain{flex:1;overflow:auto;padding:6px 16px calc(var(--sb) + 30px);-webkit-overflow-scrolling:touch}
