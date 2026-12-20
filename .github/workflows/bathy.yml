@@ -1,0 +1,37 @@
+name: Bathymétrie des lacs
+on:
+  push:
+    paths: ['tools/build_bathy.py', '.github/workflows/bathy.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '23 8 15 1 *'   # une fois par année
+permissions:
+  contents: write
+concurrency: bathy
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dépendances
+        run: pip install pyogrio geopandas shapely pyproj numpy
+      - name: Téléchargement GBLQ (MELCCFP, CC BY 4.0)
+        run: |
+          curl -fL --retry 3 -o gblq.zip "https://stqc380donopppdtce01.blob.core.windows.net/donnees-ouvertes/Bathymetrie/Lacs/DQ/GBLQ_gpkg.zip"
+          unzip -o -q gblq.zip -d gblq_src && rm gblq.zip && ls -laR gblq_src | head -20
+      - name: Découpage en tuiles
+        run: python tools/build_bathy.py gblq_src data/bathy
+      - name: Publication
+        run: |
+          rm -rf gblq_src
+          du -sh data/bathy
+          git config user.name "github-actions[bot]"
+          git config user.email "41898315+github-actions[bot]@users.noreply.github.com"
+          git add data/bathy
+          git commit -q -m "Bathymétrie des lacs (GBLQ, MELCCFP)" || { echo "Aucun changement"; exit 0; }
+          git pull --rebase -q
+          git push
