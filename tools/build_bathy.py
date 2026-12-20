@@ -25,12 +25,14 @@ def pick_layer(*keys):
     for name, gt in layers:
         if any(k in name.lower() for k in keys): return name
     return None
+import pandas as pd
 def pick_depth(df):
-    num = [c for c in df.columns if c != 'geometry' and np.issubdtype(df[c].dtype, np.number)]
-    for keys in (('prof',), ('depth',), ('isobath', 'valeur', 'val_'), ('elev', 'z')):
-        for c in num:
-            if any(k in c.lower() for k in keys): return c
-    raise SystemExit(f'Champ de profondeur introuvable parmi {num}')
+    cols = [c for c in df.columns if c != 'geometry']
+    for keys in (('profondeur',), ('prof',), ('depth',)):
+        for c in cols:
+            if any(k in c.lower() for k in keys):
+                df[c] = pd.to_numeric(df[c].astype(str).str.replace(',', '.'), errors='coerce'); return c
+    raise SystemExit(f'Champ de profondeur introuvable parmi {cols}')
 
 tiles = {}
 def tile(ix, iy):
