@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.4.2';
+const APP_VERSION = '4.4.3';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -488,7 +488,6 @@ const CAD_URL = 'https://geo.environnement.gouv.qc.ca/donnees/rest/services/Refe
 const GEOD_URL = 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/RESEAU_GEODESIQUE_WMS/MapServer';
 const TRQ_URL = 'https://servicescarto.mffp.gouv.qc.ca/pes/rest/services/Territoire/TRQ_WMS/MapServer';
 const STF_URL = 'https://servicescarto.mrnf.gouv.qc.ca/pes/rest/services/Forets/STF_WMS/MapServer';
-const TRQ_EXPORT = 'https://servicescarto.mrnf.gouv.qc.ca/pes/rest/services/Territoire/TRQ_WMS/MapServer';
 // Territoire libre (approximation) : forêt publique provinciale (STF, domanialité adaptée par le MRNF) moins les territoires
 // structurés ou protégés du TRQ (zecs, réserves fauniques, pourvoiries à droits exclusifs, parcs, réserves écologiques, TEC, AFC…)
 const LIBRE_OUT = [0, 2, 3, 4, 5, 8, 10, 11, 12, 13, 14, 15, 16];
@@ -507,26 +506,47 @@ async function govExport(path, params, signal) {
   }
   throw err || new Error('service injoignable');
 }
+// Masque des territoires à retirer : polygones TRQ (identify, géométrie simplifiée), au plus détaillé au zoom 11, gardés hors ligne
+const lmMem = new Map();
+function libreMask(z, x, y) {
+  const k = `lmask:0/${z}/${x}/${y}`; let pr = lmMem.get(k); if (pr) return pr;
+  pr = (async () => {
+    let blob = (await dbGet('tiles', k).catch(() => null))?.blob;
+    if (!blob) {
+      const n = 2 ** z, w = tLon(x, n), e = tLon(x + 1, n), nn = tLat(y, n), s = tLat(y + 1, n);
+      const env = encodeURIComponent(JSON.stringify({ xmin: w, ymin: s, xmax: e, ymax: nn, spatialReference: { wkid: 4326 } }));
+      const url = `${TRQ_URL}/identify?geometry=${env}&geometryType=esriGeometryEnvelope&sr=4326&layers=all:${LIBRE_OUT.join(',')}&tolerance=0&mapExtent=${w},${s},${e},${nn}&imageDisplay=256,256,96&returnGeometry=true&maxAllowableOffset=${(e - w) / 600}&geometryPrecision=5&f=json`;
+      const txt = await fetchArcText(url); const j = JSON.parse(txt); if (j.error) throw new Error(j.error.message || 'identify');
+      blob = textBlob(txt); dbPut('tiles', { k, blob, t: Date.now() }).catch(() => {});
+    }
+    const j = JSON.parse(await blob.text());
+    return (j.results || []).map(r => (r.geometry?.rings || [])).filter(r => r.length);
+  })();
+  lmMem.set(k, pr); pr.catch(() => lmMem.delete(k)); if (lmMem.size > 200) lmMem.delete(lmMem.keys().next().value);
+  return pr;
+}
 async function comboTile(S, z, x, y, hd = false, signal) {
   const N = hd ? 512 : 256, R = 20037508.342789244, size = (2 * R) / 2 ** z, minx = -R + x * size, maxy = R - y * size;
   const base = { bbox: `${minx},${maxy - size},${minx + size},${maxy}`, bboxSR: '3857', imageSR: '3857', size: `${N},${N}`, format: 'png32', transparent: 'true', dpi: '96', f: 'image' };
   const fill = (c) => ({ type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSSolid', color: c, outline: { type: 'esriSLS', style: 'esriSLSNull', color: [0, 0, 0, 0], width: 0 } } });
-  // échelles forcées (0 = toujours dessinée) : 1/1 000 000 de loin, 1/20 000 de près
-  const [ab, bb] = await Promise.all([
+  const zm = Math.max(5, Math.min(11, z)), d = z - zm;
+  // terres publiques (échelles forcées : 1/1 000 000 de loin, 1/20 000 de près) + territoires à retirer
+  const [ab, mask] = await Promise.all([
     govExport('Forets/STF_WMS', { ...base, dynamicLayers: JSON.stringify([{ id: 900, source: { type: 'mapLayer', mapLayerId: z >= 10 ? 57 : 58 }, minScale: 0, maxScale: 0, drawingInfo: { renderer: fill([46, 160, 67, 255]), showLabels: false } }]) }, signal),
-    govExport('Territoire/TRQ_WMS', { ...base, dynamicLayers: JSON.stringify(LIBRE_OUT.map((id, i) => ({ id: 950 + i, source: { type: 'mapLayer', mapLayerId: id }, minScale: 0, maxScale: 0, drawingInfo: { renderer: fill([0, 0, 0, 255]), showLabels: false } }))) }, signal).catch(() => null)]);
-  const a = { ok: true, blob: async () => ab }, b = { ok: !!bb, blob: async () => bb };
-  if (!a.ok) throw new Error('STF ' + a.status);
-  const A = await createImageBitmap(await a.blob()), Bm = b.ok ? await createImageBitmap(await b.blob()) : null;
+    libreMask(zm, x >> d, y >> d)]);
+  const A = await createImageBitmap(ab);
   const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
   g.drawImage(A, 0, 0, N, N); A.close?.();
-  if (Bm) { g.globalCompositeOperation = 'destination-out'; g.drawImage(Bm, 0, 0, N, N); Bm.close?.(); }
+  // retrait des zecs, réserves, pourvoiries, parcs… (chaque territoire rempli en pair-impair : ses enclaves restent)
+  const n = 2 ** z, px = (lon) => (((lon + 180) / 360) * n - x) * N, py = (lat) => { const sn = Math.sin(lat * D2R); return ((0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * n - y) * N; };
+  g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';
+  for (const rings of mask) { g.beginPath(); for (const rg of rings) rg.forEach((p, i) => (i ? g.lineTo(px(p[0]), py(p[1])) : g.moveTo(px(p[0]), py(p[1])))); g.fill('evenodd'); }
+  g.globalCompositeOperation = 'source-over';
   // teinte douce à l'intérieur, liseré vert net sur les limites (pas aux bords de la tuile)
-  const im = g.getImageData(0, 0, N, N), d = im.data, on = (i) => d[i * 4 + 3] > 96, e = Math.max(1, N / 256);
-  const o = new Uint8ClampedArray(d.length);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const i = y * N + x; if (!on(i)) continue;
-    let edge = false; for (let k = 1; k <= e && !edge; k++) edge = (x >= k && !on(i - k)) || (x < N - k && !on(i + k)) || (y >= k && !on(i - k * N)) || (y < N - k && !on(i + k * N));
+  const im = g.getImageData(0, 0, N, N), dd = im.data, on = (i) => dd[i * 4 + 3] > 96, ew = Math.max(1, N / 256), o = new Uint8ClampedArray(dd.length);
+  for (let yy = 0; yy < N; yy++) for (let xx = 0; xx < N; xx++) {
+    const i = yy * N + xx; if (!on(i)) continue;
+    let edge = false; for (let k = 1; k <= ew && !edge; k++) edge = (xx >= k && !on(i - k)) || (xx < N - k && !on(i + k)) || (yy >= k && !on(i - k * N)) || (yy < N - k && !on(i + k * N));
     o[i * 4] = edge ? 34 : 46; o[i * 4 + 1] = edge ? 125 : 160; o[i * 4 + 2] = edge ? 45 : 67; o[i * 4 + 3] = edge ? 215 : 58;
   }
   g.putImageData(new ImageData(o, N, N), 0, 0);
@@ -577,7 +597,7 @@ const SOURCES = {
     attr: 'Cadastre © Gouvernement du Québec', export: CAD_URL,
     dyn: [{ id: 0, source: { type: 'mapLayer', mapLayerId: 0 }, drawingInfo: { showLabels: false, renderer: { type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSNull', outline: { type: 'esriSLS', style: 'esriSLSSolid', color: [198, 40, 40, 255], width: 1.1 } } } } }] },
   cadl: { short: 'Nos de lots', name: 'Numéros de lots', kind: 'aux', hidden: true, zmin: 16, zmax: 16, dl: false, vector: true, urls: [''], vurl: (z, x, y) => cadlUrl(z, x, y) },
-  libre: { short: 'Terr. libre', zc: '#2e7d32', name: 'Territoire libre (approx.)', kind: 'overlay', zmin: 5, zmax: 20, dlMax: 14, printMax: 14, dl: true, combo: true,
+  libre: { short: 'Terr. libre', zc: '#2e7d32', name: 'Territoire libre (approx.)', kind: 'overlay', kv: '2', zmin: 5, zmax: 20, dlMax: 14, printMax: 14, dl: true, combo: true,
     attr: 'Terres publiques (STF) et territoires récréatifs (TRQ) © Gouvernement du Québec (CC BY 4.0)', urls: [STF_URL] },
   trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 11, dlMax: 11, printMax: 11, dl: true, query: true, vector: true,
     attr: 'Territoires récréatifs © Gouvernement du Québec (CC BY 4.0)', urls: [''] },
