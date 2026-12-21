@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.2.2';
+const APP_VERSION = '4.2.3';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -2905,13 +2905,12 @@ async function openTileMap(m) {
   startGps();
 }
 async function exportTileMapPdf(m) {
-  const sid = 'cm_' + m.id, MAXPX = 36e6;
+  // Toujours le niveau le plus détaillé de la carte (assemblé par blocs pour ménager la mémoire)
+  const sid = 'cm_' + m.id;
   const TS = m.ts || 256, sc0 = TS / 256;
   const dims = (zz) => { const a = mercPx(m.B.w, m.B.n, zz).map(v => v * sc0), b = mercPx(m.B.e, m.B.s, zz).map(v => v * sc0); return [Math.ceil(b[0] - a[0]), Math.ceil(b[1] - a[1]), a]; };
-  let z = m.zmax;
-  while (z > m.zmin && dims(z)[0] * dims(z)[1] > MAXPX) z--;
+  const z = m.zmax;
   const [W, H, o] = dims(z);
-  if (z < m.zmax && !(await form({ title: 'Export GeoPDF', html: `<p>Pour que le PDF reste ouvrable sur un téléphone, il sera exporté au zoom ${z} (${W} × ${H} px) plutôt qu'au zoom ${m.zmax}. La carte dans l'app garde tout son détail.</p>`, buttons: [{ label: 'Exporter', value: 'ok', cls: 'pri' }] }))) return;
   busy(true, 'Export GeoPDF…');
   try {
     const BLOCK = 2048, dpi = Math.max(150, Math.ceil((Math.max(W, H) * 72) / 14000));
@@ -2927,8 +2926,8 @@ async function exportTileMapPdf(m) {
         const rec = await dbGet('tiles', `${sid}:0/${z}/${x}/${y}`); if (!rec) continue;
         const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, x * TS - ox, y * TS - oy, TS, TS); bm.close?.();
       }
-      $('busyText').textContent = `Export GeoPDF : bloc ${++bi} / ${nb}…`;
-      const img = await doc.embedJpg(await (await toJpeg(c)).arrayBuffer());
+      $('busyText').textContent = `Export GeoPDF (détail max, ${W} × ${H} px) : bloc ${++bi} / ${nb}…`;
+      const img = await doc.embedJpg(await (await toJpeg(c, 0.93)).arrayBuffer());
       page.drawImage(img, { x: ix + (X0 * 72) / dpi, y: iy + ih - ((Y0 + bh) * 72) / dpi, width: (bw * 72) / dpi, height: (bh * 72) / dpi });
       c.width = c.height = 1;
     }
