@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.5';
+const APP_VERSION = '4.5.1';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -2613,7 +2613,7 @@ function vpPaint2(ctx, L, P, z, q) { // après le relief : eau, parcs, bâtiment
 
 // ---- Chemins forestiers manquants : chemins multiusages officiels (AQréseau+, MRNF) absents d'OpenStreetMap
 // Données par blocs z12 (identify, géométrie simplifiée, gardées hors ligne) ; on ne garde que les tronçons
-// à plus de ~60 m de tout chemin OSM de la même tuile de données : aucun doublon avec le plan.
+// à plus de ~100 m de tout chemin OSM de la même tuile de données : aucun doublon avec le plan.
 const AQF_Z = 12, AQF_CLS = { 42: 'hn', 45: 'c13', 48: 'c45', 51: 'inc', 54: 'hiv' }, VP_R = 20037508.342789244;
 const mercM = (lon, lat) => { const sn = Math.sin(Math.max(-85, Math.min(85, lat)) * D2R); return [lon * D2R * 6378137, 0.5 * Math.log((1 + sn) / (1 - sn)) * 6378137]; };
 function aqfUrl(z, x, y) {
@@ -2651,7 +2651,7 @@ function aqfFor(r) { // tronçons manquants pour la tuile de données r (coordon
     const feats = (await Promise.all(chunks.map(([cx, cy]) => aqfChunk(cx, cy)))).flat().filter(Boolean);
     // index des chemins OSM de la tuile (grille de 200 m)
     const L = r.t.L.transportation, ext = r.t.ext, G = 200, grid = new Map();
-    const lat = tLat(r.y + 0.5, 2 ** r.z), B = 60 / Math.cos(lat * D2R), B2 = B * B; // 60 m au sol
+    const lat = tLat(r.y + 0.5, 2 ** r.z), B = 100 / Math.cos(lat * D2R), B2 = B * B; // 100 m au sol : couvre l'écart (~80 m) entre OSM et les données du Québec
     if (L) for (const f of L.feats) { if (f.type !== 2 || ['rail', 'transit', 'ferry', 'aerialway', 'pier'].includes(f.p.class)) continue;
       for (const rg of f.r) for (let i = 2; i < rg.length; i += 2) {
         const ax = bx0 + (rg[i - 2] / ext) * S, ay = by1 - (rg[i - 1] / ext) * S, cx = bx0 + (rg[i] / ext) * S, cy = by1 - (rg[i + 1] / ext) * S;
@@ -2664,16 +2664,25 @@ function aqfFor(r) { // tronçons manquants pour la tuile de données r (coordon
     for (const f of feats) {
       if (f.bb[2] < bx0 - B || f.bb[0] > bx1 + B || f.bb[3] < by0 - B || f.bb[1] > by1 + B) continue;
       for (const path of f.p) {
-        let run = [], len = 0;
-        const flush = () => { if (run.length >= 4 && len > B * 1.5) out.push({ c: f.c, n: f.n, pts: run }); run = []; len = 0; };
+        const sm = []; // échantillons [x, y, proche d'un chemin OSM]
         for (let i = 0; i < path.length; i++) {
           const [px, py] = path[i];
-          if (i > 0) { const [qx, qy] = path[i - 1], dl = Math.hypot(px - qx, py - qy), nst = Math.max(1, Math.ceil(dl / M));
-            for (let k = 1; k <= nst; k++) { const sx = qx + ((px - qx) * k) / nst, sy = qy + ((py - qy) * k) / nst;
-              if (near(sx, sy)) flush(); else { if (run.length) len += Math.hypot(sx - run[run.length - 2], sy - run[run.length - 1]); run.push(sx, sy); } } }
-          else if (!near(px, py)) run.push(px, py);
+          if (!i) { sm.push([px, py, near(px, py)]); continue; }
+          const [qx, qy] = path[i - 1], nst = Math.max(1, Math.ceil(Math.hypot(px - qx, py - qy) / M));
+          for (let k = 1; k <= nst; k++) { const sx = qx + ((px - qx) * k) / nst, sy = qy + ((py - qy) * k) / nst; sm.push([sx, sy, near(sx, sy)]); }
         }
-        flush();
+        const runs = []; // suites d'échantillons proches / éloignés, avec leur longueur
+        for (let i = 0; i < sm.length; i++) { const r0 = runs[runs.length - 1];
+          if (r0 && r0.n === sm[i][2]) { r0.b = i; r0.len += Math.hypot(sm[i][0] - sm[i - 1][0], sm[i][1] - sm[i - 1][1]); } else runs.push({ n: sm[i][2], a: i, b: i, len: 0 }); }
+        // tronçon éloigné assez long = chemin manquant ; courte portion proche entre deux = jonction ou croisement (on la garde pour
+        // raccorder le chemin) ; longue portion proche = le même chemin qu'OSM (écart des données compris) → retirée
+        for (const r0 of runs) r0.keep = !r0.n && r0.len > B * 1.5;
+        for (let j = 0; j < runs.length; j++) { const r0 = runs[j]; if (r0.n && r0.len < B * 2.2 && (runs[j - 1]?.keep || runs[j + 1]?.keep) && !(j === 0 && !runs[j + 1]?.keep) && !(j === runs.length - 1 && !runs[j - 1]?.keep)) r0.join = true; }
+        let cur = null;
+        for (let j = 0; j < runs.length; j++) { const r0 = runs[j];
+          if (r0.keep || r0.join) { const a = cur ? r0.a : (j && !r0.join ? r0.a - 1 : r0.a); if (!cur) cur = []; for (let i = Math.max(0, a); i <= r0.b; i++) cur.push(sm[i][0], sm[i][1]); }
+          else if (cur) { if (cur.length >= 4) out.push({ c: f.c, n: f.n, pts: cur }); cur = null; } }
+        if (cur && cur.length >= 4) out.push({ c: f.c, n: f.n, pts: cur });
       }
     }
     aqfDone.set(key, out); if (aqfDone.size > 150) aqfDone.delete(aqfDone.keys().next().value); aqfPend.delete(key);
