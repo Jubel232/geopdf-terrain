@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.2.4';
+const APP_VERSION = '4.2.5';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -387,23 +387,27 @@ function toast(msg, ms = 2600) {
 function busy(on, txt) { $('busy').classList.toggle('hidden', !on); if (txt) $('busyText').textContent = txt; }
 // Carte de progression (barre, pourcentage, temps restant, bouton Annuler)
 const fmtDur = (ms) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + String(s % 60).padStart(2, '0') + ' s'; };
+const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 const fmtMo = (b) => (b < 1048576 ? Math.max(0.1, b / 1048576).toFixed(1) : b < 10 * 1048576 ? (b / 1048576).toFixed(1) : Math.round(b / 1048576)).toString().replace('.', ',') + ' Mo';
-function progress(title, sub = '') {
-  const el = $('prog'), bar = $('progBar'), btn = $('progCancel'); let cancelled = false; const t0 = performance.now();
-  $('progIco').innerHTML = icon('doc'); $('progTitle').textContent = title; $('progSub').textContent = sub;
+function progress(title, sub = '', ico = 'doc') {
+  const el = $('prog'), bar = $('progBar'), btn = $('progCancel'); let cancelled = false, oc = null; const t0 = performance.now();
+  $('progIco').innerHTML = icon(ico); $('progTitle').textContent = title; $('progSub').textContent = sub;
   bar.classList.remove('indet'); el.classList.remove('ok'); $('progFill').style.width = '0%'; $('progPct').textContent = '0 %'; $('progEta').textContent = 'Préparation…';
-  btn.disabled = false; btn.textContent = 'Annuler'; btn.onclick = () => { cancelled = true; btn.disabled = true; btn.textContent = 'Annulation…'; };
+  btn.disabled = false; btn.textContent = 'Annuler'; btn.onclick = () => { cancelled = true; btn.disabled = true; btn.textContent = 'Annulation…'; try { oc?.(); } catch {} };
   $('progAct').classList.add('hidden');
   el.classList.remove('hidden');
   return {
     get cancelled() { return cancelled; },
+    set onCancel(f) { oc = f; },
+    check() { if (cancelled) throw new DOMException('Annulé', 'AbortError'); },
+    sub(t) { $('progSub').textContent = t; },
     set(f, detail) {
       f = Math.max(0, Math.min(1, f)); bar.classList.remove('indet');
       $('progFill').style.width = (f * 100).toFixed(1) + '%'; $('progPct').textContent = Math.floor(f * 100) + ' %';
       const dt = performance.now() - t0;
       $('progEta').textContent = [detail, f > 0.03 && f < 1 && dt > 1500 ? 'environ ' + fmtDur((dt / f) * (1 - f)) + ' restantes' : ''].filter(Boolean).join(' · ');
     },
-    indet(msg) { bar.classList.add('indet'); $('progEta').textContent = msg || ''; btn.disabled = true; },
+    indet(msg, canCancel = false) { bar.classList.add('indet'); $('progEta').textContent = msg || ''; btn.disabled = !canCancel || cancelled; },
     done() { el.classList.add('hidden'); },
     // Terminé : bouton d'action (un vrai toucher, nécessaire au partage sur iPhone) ou Fermer
     finish(title, detail, label) {
@@ -693,30 +697,47 @@ async function renderList() {
 }
 $('fileInput').addEventListener('change', async (e) => {
   const files = [...e.target.files]; e.target.value = '';
-  for (const f of files) await importFile(f);
+  for (let i = 0; i < files.length; i++) if ((await importFile(files[i], i + 1, files.length)) === 'cancel') break;
   renderList();
 });
-async function importFile(file) {
-  busy(true, `Import de ${file.name}…`);
+// Lecture d'un fichier avec progression (et annulation)
+const readFileProgress = (file, onp, pg) => new Promise((res, rej) => {
+  const r = new FileReader(); pg.onCancel = () => r.abort();
+  r.onprogress = (e) => { if (e.lengthComputable) onp(e.loaded / e.total, e.loaded); };
+  r.onload = () => res(r.result); r.onerror = () => rej(r.error || new Error('lecture impossible'));
+  r.onabort = () => rej(new DOMException('Annulé', 'AbortError'));
+  r.readAsArrayBuffer(file);
+});
+async function importFile(file, k = 1, n = 1) {
+  const pg = progress('Import', (n > 1 ? `Fichier ${k} / ${n} · ` : '') + file.name, 'upload');
   try {
-    let buf = await file.arrayBuffer();
-    if (/\.zip$/i.test(file.name) || file.type === 'application/zip') { const z = await unzipPdf(buf); buf = z.bytes; file = { name: z.name.replace(/^.*\//, '') }; }
+    let buf = await readFileProgress(file, (f, b) => pg.set(f * 0.55, `Lecture · ${fmtMo(b)} / ${fmtMo(file.size)}`), pg);
+    pg.onCancel = null; pg.check();
+    if (/\.zip$/i.test(file.name) || file.type === 'application/zip') { pg.set(0.58, 'Décompression du ZIP…'); await paint(); const z = await unzipPdf(buf); buf = z.bytes; file = { name: z.name.replace(/^.*\//, '') }; pg.check(); }
     let geo = null, geoErr = null;
+    pg.set(0.64, 'Lecture du géoréférencement…'); await paint();
     try { geo = await extractGeoref(buf.slice(0)); } catch (e) { geoErr = e.message; }
+    pg.check(); pg.set(0.74, 'Ouverture du PDF…'); await paint();
     const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)), ...PDF_OPTS }).promise;
     const pageNum = geo?.page || 1;
     const page = await pdf.getPage(pageNum);
+    pg.check(); pg.set(0.82, 'Création de l\'aperçu…'); await paint();
     const v1 = page.getViewport({ scale: 1 });
     const vp = page.getViewport({ scale: 220 / Math.max(v1.width, v1.height) });
     const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
     await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    pg.check(); pg.indet('Enregistrement sur le téléphone…');
     const id = uid();
     await dbPut('files', { id, data: buf });
     await dbPut('maps', { id, name: file.name.replace(/\.pdf$/i, ''), size: buf.byteLength, added: Date.now(), page: pageNum, numPages: pdf.numPages, geo, thumb: c.toDataURL('image/jpeg', 0.7) });
     pdf.destroy();
-    toast(geo ? `Importée : ${geo.crs.name}` : `Importée sans géoréférencement${geoErr ? ' (' + geoErr + ')' : ''}`, 3500);
-  } catch (e) { console.error(e); toast('Échec de l\'import : ' + e.message, 4000); }
-  finally { busy(false); }
+    pg.set(1, 'Terminé'); await new Promise(r => setTimeout(r, 350)); pg.done();
+    toast(geo ? 'Carte importée · géoréférencée' : `Importée sans géoréférencement${geoErr ? ' (' + geoErr + ')' : ''}`, 3500);
+  } catch (e) {
+    pg.done();
+    if (e.name === 'AbortError') { toast('Import annulé'); return 'cancel'; }
+    console.error(e); toast('Échec de l\'import : ' + e.message, 4000);
+  }
 }
 
 // ============================================================ Cadres (PDF ou fond de carte) et vue
@@ -3064,21 +3085,28 @@ async function unzipPdf(buf) {
   throw new Error('aucun PDF dans le ZIP');
 }
 async function fetchNts(sheet) {
-  busy(true, `Recherche du feuillet ${sheet}…`);
+  const pg = progress('Téléchargement CanTopo', `Feuillet ${sheet}`, 'download'); const ac = new AbortController(); pg.onCancel = () => ac.abort();
   try {
+    pg.indet('Recherche du feuillet…', true);
     const dir = ntsDir(sheet);
-    const html = await (await fetch(dir, { mode: 'cors' })).text();
+    const html = await (await fetch(dir, { mode: 'cors', signal: ac.signal })).text();
     const files = [...html.matchAll(/href="([^"]*cantopo_geopdf\.zip)"/gi)].map(m => m[1]).sort();
-    if (!files.length) { busy(false); toast(`Pas de GeoPDF CanTopo pour ${sheet} (RNCan n'en publie pas pour tous les feuillets)`, 5000); return; }
+    if (!files.length) { pg.done(); toast(`Pas de GeoPDF CanTopo pour ${sheet} (RNCan n'en publie pas pour tous les feuillets)`, 5000); return; }
     const url = new URL(files[files.length - 1], dir).href;
-    busy(true, `Téléchargement de ${sheet}…`);
-    const zip = await (await fetch(url, { mode: 'cors' })).arrayBuffer();
-    const { name, bytes } = await unzipPdf(zip);
-    busy(false);
+    const res = await fetch(url, { mode: 'cors', signal: ac.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const total = +res.headers.get('content-length') || 0, parts = []; let got = 0;
+    if (!total) pg.indet('Téléchargement…', true);
+    const rd = res.body.getReader();
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (total) pg.set((got / total) * 0.95, `${fmtMo(got)} / ${fmtMo(total)}`); else pg.indet(`Téléchargement… ${fmtMo(got)}`, true); }
+    pg.indet('Décompression…');
+    const { name, bytes } = await unzipPdf(await new Blob(parts).arrayBuffer());
+    pg.done();
     await importFile(new File([bytes], `${sheet} ${name.replace(/^.*\//, '')}`, { type: 'application/pdf' }));
     renderList();
   } catch (e) {
-    busy(false);
+    pg.done();
+    if (e.name === 'AbortError') { toast('Téléchargement annulé'); return; }
     const r = await form({ title: 'Téléchargement direct impossible', html: `<p>Le serveur de RNCan n'autorise pas le téléchargement direct depuis l'app (${escapeHtml(e.message)}). Ouvre le dossier du feuillet, télécharge le fichier « …cantopo_geopdf.zip », puis importe-le ici avec « Importer » (le ZIP est accepté).</p>`,
       buttons: [{ label: 'Ouvrir le dossier ' + sheet, value: 'open', cls: 'pri', icon: 'link' }] });
     if (r) window.open(ntsDir(sheet), '_blank');
