@@ -1,6 +1,6 @@
 // Service worker : met toute l'app en cache pour un usage hors réseau
-// APP_VERSION 4.2.1
-const VERSION = 'geopdf-d159c4a7b1';
+// APP_VERSION 4.2.2
+const VERSION = 'geopdf-fa54505757';
 const ASSETS = [
   './',
   './app.js',

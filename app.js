@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.2.1';
+const APP_VERSION = '4.2.2';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -520,13 +520,13 @@ function tileUrl(S, i, z, x, y, hd = false) {
   return S.urls[i].replace('{z}', z).replace('{x}', x).replace('{y}', y);
 }
 // Tuile en ligne : POST pour les services dynamiques (paramètres longs), GET sinon
-function fetchTile(S, i, z, x, y, hd = false) {
+function fetchTile(S, i, z, x, y, hd = false, signal) {
   if (S.export && S.dyn) {
     const R = 20037508.342789244, size = (2 * R) / 2 ** z, minx = -R + x * size, maxy = R - y * size;
     const body = new URLSearchParams({ bbox: `${minx},${maxy - size},${minx + size},${maxy}`, bboxSR: '3857', imageSR: '3857', size: hd ? '512,512' : '256,256', format: 'png32', transparent: 'true', dpi: String(hd ? 192 : 96), dynamicLayers: JSON.stringify(S.dyn), f: 'image' });
-    return fetch(`${S.export}/export`, { method: 'POST', body, mode: 'cors' });
+    return fetch(`${S.export}/export`, { method: 'POST', body, mode: 'cors', signal });
   }
-  return fetch(tileUrl(S, i, z, x, y, hd), { mode: 'cors' });
+  return fetch(tileUrl(S, i, z, x, y, hd), { mode: 'cors', signal });
 }
 function lonLatToTile(lon, lat, z) {
   const n = 2 ** z, s = Math.sin(Math.max(-85.05, Math.min(85.05, lat)) * D2R);
@@ -539,17 +539,34 @@ function tileRange(b, z) {
 }
 
 // Cache mémoire + chargement (IndexedDB d'abord, puis réseau)
-const tcache = new Map(); let tq = [], tInflight = 0;
+// Deux files : le fond de carte passe toujours avant les couches superposées, et un serveur lent
+// (ex. services du gouvernement) ne peut pas occuper toutes les connexions.
+const tcache = new Map(); const tqB = [], tqO = []; const tIn = [0, 0]; const hostN = {};
+const TILE_MAX = 6, HOST_MAX = 4, TILE_RETRY = 15000, TILE_TIMEOUT = 20000;
 const tkey = (id, i, z, x, y) => `${id}${SOURCES[id]?.kv || ''}:${i}/${z}/${x}/${y}`;
+function tileHost(id) {
+  const S = SOURCES[id]; if (S._h) return S._h;
+  try { S._h = new URL(S.export || S.urls?.[0] || location.href).host; } catch { S._h = id; }
+  return S._h;
+}
 function getTile(id, i, z, x, y, load = true) {
-  const k = tkey(id, i, z, x, y);
+  const k = tkey(id, i, z, x, y), now = performance.now();
   let e = tcache.get(k);
-  if (e) { e.t = performance.now(); return e; }
+  if (e) {
+    e.t = now;
+    // tuile ratée (réseau coupé, serveur lent) : on réessaie après un délai
+    if (load && (e.st === 'none' || e.st === 'err') && (e.n || 0) < 3 && navigator.onLine && now - (e.ft || 0) > TILE_RETRY) { e.n = (e.n || 0) + 1; e.st = 'load'; queueTile(e, k, id, i, z, x, y); }
+    return e;
+  }
   if (!load) return null;
-  e = { st: 'load', t: performance.now() }; tcache.set(k, e);
-  tq.push({ e, k, id, i, z, x, y }); if (tq.length > 160) { const d = tq.shift(); tcache.delete(d.k); }
-  pumpTiles(); pruneTiles();
+  e = { st: 'load', t: now }; tcache.set(k, e);
+  queueTile(e, k, id, i, z, x, y); pruneTiles();
   return e;
+}
+function queueTile(e, k, id, i, z, x, y) {
+  const q = SOURCES[id].kind === 'base' ? tqB : tqO;
+  q.push({ e, k, id, i, z, x, y }); if (q.length > 160) { const d = q.shift(); if (d.e.st === 'load') tcache.delete(d.k); }
+  pumpTiles();
 }
 function pruneTiles() {
   if (tcache.size < 450) return;
@@ -557,8 +574,17 @@ function pruneTiles() {
   for (const [k, e] of arr.slice(0, tcache.size - 350)) { try { e.img?.close?.(); } catch {} tcache.delete(k); }
 }
 function pumpTiles() {
-  while (tInflight < 6 && tq.length) { const j = tq.pop(); tInflight++; loadTile(j).finally(() => { tInflight--; pumpTiles(); requestDraw(); }); }
+  // connexions séparées pour le fond (0) et les couches (1)
+  [tqB, tqO].forEach((q, p) => {
+    for (let j = q.length - 1; j >= 0 && tIn[p] < TILE_MAX; j--) {
+      const job = q[j], h = tileHost(job.id);
+      if ((hostN[h] || 0) >= HOST_MAX) continue;
+      q.splice(j, 1); tIn[p]++; hostN[h] = (hostN[h] || 0) + 1;
+      loadTile(job).finally(() => { tIn[p]--; hostN[h]--; if (job.e.st !== 'ok') job.e.ft = performance.now(); pumpTiles(); requestDraw(); });
+    }
+  });
 }
+addEventListener('online', () => { for (const [k, e] of tcache) if (e.st === 'none' || e.st === 'err') tcache.delete(k); requestDraw(); });
 // Contours seulement : garde les pixels où la couleur change (limites, étiquettes), remplissage très léger ailleurs
 async function outlineBitmap(blob, fillAlpha = 0.16) {
   const bm = await createImageBitmap(blob); const w = bm.width, h = bm.height;
@@ -581,11 +607,17 @@ async function loadTile({ e, k, id, i, z, x, y }) {
     if (!blob && navigator.onLine) {
       const url = tileUrl(S, i, z, x, y);
       if (!S.noCors) {
+        const ac = new AbortController(), to = setTimeout(() => ac.abort(), TILE_TIMEOUT);
         try {
-          const r = await fetchTile(S, i, z, x, y);
+          const r = await fetchTile(S, i, z, x, y, false, ac.signal);
           if (r.ok) { blob = await r.blob(); if (settings.cache && blob.size > 0) dbPut('tiles', { k, blob, t: Date.now() }).catch(() => {}); }
           else { e.st = 'none'; return; }
-        } catch { S.noCors = true; }
+        } catch (err) {
+          if (ac.signal.aborted) { e.st = 'err'; return; } // trop lent : on réessaiera
+          // échec réseau ou CORS : si l'image passe sans CORS, c'est le serveur qui bloque CORS
+          try { e.img = await loadImg(url); S.noCors = true; e.st = 'ok'; } catch { e.st = 'err'; }
+          return;
+        } finally { clearTimeout(to); }
       }
       if (!blob && S.noCors) { e.img = await loadImg(url); e.st = 'ok'; return; }
     }
