@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.4.6';
+const APP_VERSION = '4.4.8';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -2175,7 +2175,7 @@ function hyTile(ix, iy) {
 async function hyPreload(ix, iy) { const t = hyTile(ix, iy); for (let n = 0; n < 200 && t.st === 'load'; n++) await new Promise(r => setTimeout(r, 50)); return t; }
 const hyRange = (B) => ({ x0: Math.floor(B.w / HY_G), x1: Math.floor(B.e / HY_G), y0: Math.floor(B.s / HY_G), y1: Math.floor(B.n / HY_G) });
 // Style discret : italique bleu (cartes) ou bleu très pâle avec ombre douce (imagerie)
-function hyPaint(ctx, list, toPx, zi, clip, sat, collide) {
+function hyPaint(ctx, list, toPx, zi, clip, sat, collide, skip) {
   const placed = [], fam = '-apple-system,"Helvetica Neue",Roboto,sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   try { ctx.letterSpacing = '0.2px'; } catch {}
@@ -2183,6 +2183,7 @@ function hyPaint(ctx, list, toPx, zi, clip, sat, collide) {
     if (zmin > zi) continue;
     const [x, y] = toPx(lon, lat);
     if (x < clip[0] || x > clip[2] || y < clip[1] || y > clip[3]) continue;
+    if (skip && skip(name, x, y)) continue;
     const big = zmin <= zi - 3, size = kind === 1 ? 10.5 : big ? 12 : 11;
     ctx.font = `italic ${big ? 600 : 500} ${size}px ${fam}`;
     const w = ctx.measureText(name).width, b = [x - w / 2 - 3, y - size * 0.7, x + w / 2 + 3, y + size * 0.7];
@@ -2209,7 +2210,8 @@ function drawHydro(ctx) {
       list.sort((a, b) => a[4] - b[4]);
     }
   }
-  hyPaint(ctx, list, (lon, lat) => w2s(lon, lat), zi, [10, 70, innerWidth - 64, innerHeight - 20], onImagery(), true);
+  hyPaint(ctx, list, (lon, lat) => w2s(lon, lat), zi, [10, 70, innerWidth - 64, innerHeight - 20], onImagery(), true,
+    (name, x, y) => !!vpLastPlaced?.get(name)?.some(([a, b]) => Math.hypot(a - x, b - y) < 700)); // déjà nommé le long du lac par le Plan topo
 }
 async function hydroDrawOn(ctx, z, x, y, toPx) { // cartes perso
   if (z < 7) return true;
@@ -2508,7 +2510,8 @@ function vpDrawContours(ctx, C, sx, sy, sc, z, q, R) {
     ctx.beginPath();
     for (const ln of C.lines) { if ((ln.L % idx === 0) !== major) continue; const p = ln.pts; ctx.moveTo(X(p[0]), Y(p[1])); for (let i = 2; i < p.length; i += 2) ctx.lineTo(X(p[i]), Y(p[i + 1])); }
     ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = (major ? (z >= 15 ? 1.5 : 1.25) : z >= 15 ? 0.85 : 0.7) * q;
-    ctx.strokeStyle = major ? 'rgba(150,104,58,.58)' : 'rgba(160,118,74,.32)'; ctx.stroke();
+    const fa = z < 12 ? 0.5 : z < 13 ? 0.75 : 1; // de loin, les courbes s'effacent au profit des routes
+    ctx.strokeStyle = major ? `rgba(150,104,58,${0.58 * fa})` : `rgba(160,118,74,${0.32 * fa})`; ctx.stroke();
   }
   // cotes d'altitude sur les courbes maîtresses, le long de la ligne, entièrement dans la tuile
   const fs = 9.5 * q, gap = 230 * q; ctx.font = `500 ${fs}px ${VP_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -2594,15 +2597,15 @@ function vpPaint2(ctx, L, P, z, q) { // après le relief : eau, parcs, bâtiment
   const tr = L.transportation?.feats.filter(f => f.type === 2 && vis(f)) || [], by = (c) => tr.filter(f => f.p.class === c);
   const paths = by('path'), tracks = by('track');
   if (z >= 12.5) { const pw = Math.max(1 * q, lw(1.35, 0.4)); strokeSet(paths, pw + 2 * q, 'rgba(255,253,245,.6)'); strokeSet(paths, pw, '#b0532f', [Math.max(2.4 * q, lw(3, 0.4)), Math.max(2 * q, lw(2.4, 0.4))], 'butt'); }
-  if (z >= 10) { const tw = Math.max(1.1 * q, lw(1.9, 0.5)); strokeSet(tracks, tw + 2.2 * q, 'rgba(255,253,245,.62)'); strokeSet(tracks, tw, '#8a6234', [Math.max(4 * q, lw(6, 0.4)), Math.max(2.2 * q, lw(3, 0.4))], 'butt'); }
+  if (z >= 10) { const tw = Math.max(1.35 * q, lw(1.9, 0.45)); strokeSet(tracks, tw + 2.2 * q, 'rgba(255,253,245,.7)'); strokeSet(tracks, tw, '#7a5228', [Math.max(4.5 * q, lw(6, 0.4)), Math.max(2.2 * q, lw(3, 0.4))], 'butt'); }
   if (z >= 9) { const rail = by('rail').concat(by('transit')); strokeSet(rail, lw(2.4, 0.5), '#9b9b9b', null, 'butt'); if (z >= 12) strokeSet(rail, lw(1, 0.5), '#ffffff', [lw(5, 0.5), lw(5, 0.5)], 'butt'); }
   strokeSet(by('ferry'), lw(1.4, 0.4), '#6aa3d6', [lw(5, 0.3), lw(4, 0.3)]);
   const order = ['service', 'minor', 'raceway', 'busway', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
-  const casing = z >= 11;
+  const casing = z >= 9.5;
   for (const pass of casing ? ['case', 'fill'] : ['fill']) for (const c of order) {
     const st = VPR[c]; if (z < st[0]) continue; const fs = by(c); if (!fs.length) continue;
-    const w = lw(st[1]) * (z < 11 ? 0.75 : 1);
-    if (pass === 'case') strokeSet(fs, w + Math.max(1.2, w * 0.28) * 2 * (z >= 15 ? 0.8 : 1), st[3]);
+    const w = Math.max(z < 11 ? 1.1 * q : 0, vpW(st[1], z, z < 14 ? 0.4 : 0.62) * q);
+    if (pass === 'case') strokeSet(fs, w + Math.max(1.1 * q, w * 0.3) * (z >= 15 ? 1.6 : 2), st[3]);
     else strokeSet(fs, w, z < 11 && st[2] === '#ffffff' ? '#ffffff' : st[2]);
   }
 }
@@ -2644,7 +2647,9 @@ function vpLabelCands(T) { // candidats d'une tuile de données, calculés une s
   const PL = { city: [1, 4, 16.5, 650], town: [2, 8, 14, 620], village: [3, 10.5, 12.5, 600], hamlet: [4, 12.5, 11.5, 560], suburb: [5, 12.5, 10.5, 600], quarter: [6, 14, 10, 600], neighbourhood: [6, 14.5, 10, 600], island: [6, 12, 11, 500], locality: [7, 13.5, 10.5, 500], isolated_dwelling: [8, 14.5, 10, 500] };
   for (const f of t.place?.feats || []) { const c = PL[f.p.class]; if (!c || !nm(f.p)) continue; out.push({ k: 'pl', cls: f.p.class, t: nm(f.p), pri: c[0] * 10 + Math.min(9, (f.p.rank || 9) / 3), minz: c[1], size: c[2], wt: c[3], pt: f.r[0] }); }
   for (const f of t.mountain_peak?.feats || []) { if (!nm(f.p)) continue; out.push({ k: 'pk', t: nm(f.p), ele: f.p.ele, pri: 45 + (f.p.rank || 5) / 10, minz: 11.5, size: 10.5, pt: f.r[0] }); }
-  for (const f of t.water_name?.feats || []) { if (!nm(f.p)) continue; if (f.type === 1) out.push({ k: 'wn', t: nm(f.p), pri: 50, minz: f.p.class === 'lake' ? 11 : 6, size: 11, pt: f.r[0] }); }
+  for (const f of t.water_name?.feats || []) { if (!nm(f.p)) continue;
+    if (f.type === 1) out.push({ k: 'wn', t: nm(f.p), pri: 50, minz: f.p.class === 'lake' ? 10 : 6, size: 11, pt: f.r[0] });
+    else if (f.type === 2) out.push({ k: 'rv', lake: true, t: nm(f.p), pri: 44, minz: 7, size: 12.5, line: f.r, bb: f.bb }); } // grands lacs : ligne médiane
   const RC = { motorway: [9, 60], trunk: [9, 61], primary: [11, 62], secondary: [12, 64], tertiary: [13, 66], minor: [14.5, 70], service: [16, 74], track: [14.5, 72], path: [15.5, 76] };
   for (const f of t.transportation_name?.feats || []) { const c = RC[f.p.class]; if (!c || f.type !== 2) continue;
     const ref = f.p.ref ? String(f.p.ref).split(';')[0] : '', n = nm(f.p);
@@ -2659,7 +2664,7 @@ function vpLabelPass(ctx, list, zi, clip, noWater, collide = true) {
   const inClip = (x, y, m = 0) => x >= clip[0] - m && x <= clip[2] + m && y >= clip[1] - m && y <= clip[3] + m;
   const inBox = (b) => inClip(b[0], b[1]) && inClip(b[2], b[3]);
   const near = (t, x, y, d) => (placed.get(t) || []).some(([a, b]) => Math.hypot(a - x, b - y) < d);
-  const all = []; for (const it of list) for (const c of vpLabelCands(it.t)) if (zi >= c.minz && !(noWater && (c.k === 'wn' || c.k === 'rv'))) all.push([c, it.M]);
+  const all = []; for (const it of list) for (const c of vpLabelCands(it.t)) if (zi >= c.minz && !(noWater && (c.k === 'wn' || (c.k === 'rv' && !c.lake)))) all.push([c, it.M]);
   all.sort((a, b) => a[0].pri - b[0].pri);
   ctx.save(); ctx.lineJoin = 'round'; ctx.textBaseline = 'middle';
   let curF = '', curL = '', nLines = 0;
@@ -2696,6 +2701,37 @@ function vpLabelPass(ctx, list, zi, clip, noWater, collide = true) {
     if (++nLines > 260) continue;
     const font = isRef ? `700 9.5px ${VP_FONT}` : `${water ? 'italic 500' : '500'} ${c.size}px ${VP_FONT}`, ls = isRef ? '0px' : water ? '0.6px' : '0.15px';
     const tw = c.w ?? (c.w = setF(font, ls).measureText(c.t).width); setF(font, ls); const need = isRef ? 4 : tw + 14, cxs = (clip[0] + clip[2]) / 2, cys = (clip[1] + clip[3]) / 2;
+    if (water) { // texte courbe le long de la rivière ou de la ligne du lac
+      setF(`italic 500 ${c.size}px ${VP_FONT}`, '0px'); // lettres placées une à une : espacement ajouté à la main
+      const chars = [...c.t], ls2 = c.lake ? 1.6 : 0.7, ws = c.ws ?? (c.ws = chars.map(ch => ctx.measureText(ch).width + ls2)), tw2 = ws.reduce((a, b) => a + b, 0);
+      let run = null;
+      for (const r of c.line) {
+        const pts = []; const st = Math.max(2, 2 * Math.floor(r.length / 800)); for (let i = 0; i < r.length; i += st) pts.push(P(r[i], r[i + 1]));
+        let cur = [];
+        const flush = () => { if (cur.length > 1) { let L = 0; for (let i = 1; i < cur.length; i++) L += Math.hypot(cur[i][0] - cur[i - 1][0], cur[i][1] - cur[i - 1][1]);
+          if (L >= tw2 + 18) { const m = cur[cur.length >> 1], sc = Math.hypot(m[0] - cxs, m[1] - cys) - L * 0.15; if (!run || sc < run.sc) run = { sc, pts: cur, L }; } } cur = []; };
+        for (const q of pts) { if (inClip(q[0], q[1], -6)) cur.push(q); else flush(); } flush();
+      }
+      if (!run) continue;
+      let pts = run.pts; if (pts[pts.length - 1][0] < pts[0][0]) pts = pts.slice().reverse(); // lecture de gauche à droite
+      const cd = [0]; for (let i = 1; i < pts.length; i++) cd.push(cd[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      const at = (d) => { let i = 1; while (i < cd.length - 1 && cd[i] < d) i++; const t = (d - cd[i - 1]) / Math.max(1e-6, cd[i] - cd[i - 1]);
+        return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]; };
+      const tot = tw2;
+      let d = (run.L - tot) / 2, prev = null, ok = true; const gl = [], hb = [], h = c.size * 0.7;
+      for (let i = 0; i < chars.length; i++) {
+        const w = ws[i], p0 = at(d), p1 = at(d + w), m = at(d + w / 2), a = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+        if (prev != null && Math.abs(((a - prev + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) > 0.55) { ok = false; break; } // trop courbé
+        prev = a; gl.push([chars[i], m[0], m[1], a]); hb.push([m[0] - h, m[1] - h, m[0] + h, m[1] + h]); d += w;
+      }
+      if (!ok || !gl.length) continue;
+      const mid = gl[gl.length >> 1];
+      if ((collide && hb.some(hit)) || near(c.t, mid[1], mid[2], c.lake ? 420 : 320)) continue; boxes.push(...hb); (placed.get(c.t) || placed.set(c.t, []).get(c.t)).push([mid[1], mid[2]]);
+      ctx.textAlign = 'center';
+      for (const pass of [0, 1]) for (const [ch, x, y, a] of gl) { ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+        if (pass === 0) { ctx.lineWidth = c.lake ? 3 : 2.6; ctx.strokeStyle = 'rgba(255,255,255,.72)'; ctx.strokeText(ch, 0, 0); } else { ctx.fillStyle = c.lake ? '#2a679f' : '#2f6fa8'; ctx.fillText(ch, 0, 0); } ctx.restore(); }
+      continue;
+    }
     let best = null;
     for (const r of c.line) {
       const pts = []; const st = Math.max(2, 2 * Math.floor(r.length / 600)); for (let i = 0; i < r.length; i += st) pts.push(P(r[i], r[i + 1]));
@@ -2727,13 +2763,16 @@ function vpLabelPass(ctx, list, zi, clip, noWater, collide = true) {
   }
   try { ctx.letterSpacing = '0px'; } catch {}
   ctx.restore();
+  return placed;
 }
+let vpLastPlaced = null; // noms posés par le Plan topo (la couche Noms des lacs évite de les répéter)
 const vpAff = (tz, tx, ty, ext, proj) => { // affine exacte (Mercator) données → px, à partir de 3 coins
   const n = 2 ** tz, g = (X, Y) => proj(tLon(tx + X / ext, n), tLat(ty + Y / ext, n)), o = g(0, 0), a = g(ext, 0), b = g(0, ext);
   return [(a[0] - o[0]) / ext, (b[0] - o[0]) / ext, o[0], (a[1] - o[1]) / ext, (b[1] - o[1]) / ext, o[1]];
 };
 const vplanOn = () => (frame?.baseOverride ? frame.baseOverride === 'vplan' : settings.base === 'vplan' && (frame?.type === 'base' || settings.underPdf));
 function drawVplanLabels(ctx) {
+  vpLastPlaced = null;
   if (!vplanOn() || !geoOK()) return;
   const zi = idealZoom(); if (zi < 4) return;
   const zt = Math.max(0, Math.min(VP_MAXD, Math.round(zi))), r = tileRange(viewBounds(), zt);
@@ -2746,7 +2785,7 @@ function drawVplanLabels(ctx) {
   // une tuile ancêtre partagée par plusieurs tuiles d'affichage : une seule fois
   const seen = new Set(); const uniq = list.filter(it => !seen.has(it.t.k) && seen.add(it.t.k));
   const top = $('topBar').getBoundingClientRect().bottom, bot = $('infoPanel').getBoundingClientRect().top;
-  vpLabelPass(ctx, uniq, zi, [6, top + 4, innerWidth - 6, bot - 4], settings.overlays.includes('hydro'));
+  vpLastPlaced = vpLabelPass(ctx, uniq, zi, [6, top + 4, innerWidth - 6, bot - 4], settings.overlays.includes('hydro'));
 }
 // Cartes perso : géométrie + étiquettes dessinées directement dans la tuile composée (espace 256 px)
 async function vplanDrawOn(ctx, z, x, y, toPx) {
