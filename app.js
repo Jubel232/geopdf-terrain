@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.1';
+const APP_VERSION = '4.1.1';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -1935,7 +1935,11 @@ function parseHydro(j, i) {
   const out = [];
   for (const f of j.features || []) {
     const name = f.attributes?.TOPONYME; if (!name) continue; const id = f.attributes.OBJECTID;
-    if (i === 0) { const rings = f.geometry?.rings; if (!rings?.length) continue; const c = visualCenter(rings); if (c) out.push({ k: 'l' + id, name, ...c }); }
+    if (i === 0) {
+      const rings = f.geometry?.rings; if (!rings?.length) continue; const c = visualCenter(rings); if (!c) continue;
+      let w = 1e9, e = -1e9, so = 1e9, n = -1e9; for (const p of rings[0]) { if (p[0] < w) w = p[0]; if (p[0] > e) e = p[0]; if (p[1] < so) so = p[1]; if (p[1] > n) n = p[1]; }
+      out.push({ k: 'l' + id, name, ...c, rings, bb: [w, so, e, n] });
+    }
     else { const paths = f.geometry?.paths; if (paths?.length) out.push({ k: 'r' + id, name, paths }); }
   }
   return out;
@@ -1960,41 +1964,76 @@ function hydroTile(z, x, y, i) {
 async function hydroPreload(z, x, y, i) { const t = hydroTile(z, x, y, i); for (let n = 0; n < 200 && t.st === 'load'; n++) await new Promise(r => setTimeout(r, 50)); return t; }
 const onImagery = () => ['esri', 'orthoqc'].includes(frame?.baseOverride ? '' : settings.base);
 function hydroStyle(ctx, sat) {
-  ctx.font = 'italic 600 12px -apple-system,Roboto,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  ctx.lineWidth = 3; ctx.strokeStyle = sat ? 'rgba(6,40,80,.85)' : 'rgba(255,255,255,.92)'; ctx.fillStyle = sat ? '#e3f2fd' : '#1565c0';
+  ctx.font = 'italic 700 13px -apple-system,Roboto,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.lineWidth = 3.5; ctx.strokeStyle = sat ? 'rgba(0,22,55,.92)' : 'rgba(255,255,255,.95)'; ctx.fillStyle = sat ? '#ffffff' : '#0d47a1';
 }
-// Place les étiquettes : lacs au centre visuel, rivières le long de leur plus long tronçon visible
-function placeHydro(ctx, items, toPx, mPerPx, clip, noOverlap) {
-  const placed = [], seenL = new Set(), rivers = new Map();
-  const hit = (b) => noOverlap && placed.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
-  for (const it of items) {
-    if (it.paths) { const cur = rivers.get(it.name) || []; cur.push(it); rivers.set(it.name, cur); continue; }
-    if (seenL.has(it.k)) continue; seenL.add(it.k);
+// Point d'étiquette dans la partie visible d'un polygone (grand lac ou large rivière vu de près)
+function visibleInside(rings, toPx, clip) {
+  const sr = rings.map(r => r.map(p => toPx(p[0], p[1]))), step = 26, pts = []; let sx = 0, sy = 0;
+  for (let y = clip[1] + 10; y < clip[3] - 10; y += step) for (let x = clip[0] + 30; x < clip[2] - 30; x += step) {
+    let inside = false; for (const r of sr) if (pointInPoly([x, y], r)) inside = !inside;
+    if (inside) { pts.push([x, y]); sx += x; sy += y; }
   }
-  const lakes = items.filter(it => !it.paths && seenL.has(it.k)).filter((v, i, a) => a.findIndex(o => o.k === v.k) === i).sort((a, b) => b.r - a.r);
-  for (const L of lakes) {
+  if (pts.length < 3) return null;
+  const cx = sx / pts.length, cy = sy / pts.length; let best = pts[0], bd = 1e18;
+  for (const p of pts) { const d = (p[0] - cx) ** 2 + (p[1] - cy) ** 2; if (d < bd) { bd = d; best = p; } }
+  return best;
+}
+// Segment découpé au rectangle visible (Liang-Barsky)
+function clipSeg(a, b, c) {
+  let t0 = 0, t1 = 1; const dx = b[0] - a[0], dy = b[1] - a[1];
+  for (const [p, q] of [[-dx, a[0] - c[0]], [dx, c[2] - a[0]], [-dy, a[1] - c[1]], [dy, c[3] - a[1]]]) {
+    if (p === 0) { if (q < 0) return null; continue; }
+    const r = q / p; if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+  }
+  return [t0 === 0 ? a : [a[0] + t0 * dx, a[1] + t0 * dy], t1 === 1 ? b : [a[0] + t1 * dx, a[1] + t1 * dy]];
+}
+// Place les étiquettes : lacs au centre (ou au centre de la partie visible), rivières le long du tronçon visible le plus long
+function placeHydro(ctx, items, toPx, mPerPx, clip, live, view) {
+  const placed = [], rivers = new Map(), lakes = new Map();
+  const hit = (b) => live && placed.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  for (const it of items) {
+    if (it.paths) { const cur = rivers.get(it.name) || []; cur.push(it); rivers.set(it.name, cur); }
+    else if (!lakes.has(it.k)) lakes.set(it.k, it);
+  }
+  const inClip = (x, y) => x >= clip[0] && x <= clip[2] && y >= clip[1] && y <= clip[3];
+  for (const L of [...lakes.values()].sort((a, b) => b.r - a.r)) {
     const rpx = L.r / mPerPx; if (rpx < 5) continue;
-    const [x, y] = toPx(L.lon, L.lat), w = ctx.measureText(L.name).width;
-    if (x < clip[0] || x > clip[2] || y < clip[1] || y > clip[3]) continue;
-    const b = [x - w / 2 - 2, y - 8, x + w / 2 + 2, y + 8]; if (hit(b)) continue; placed.push(b);
+    let [x, y] = toPx(L.lon, L.lat);
+    if (!inClip(x, y)) {
+      if (!live || !L.rings || !view || L.bb[2] < view.w || L.bb[0] > view.e || L.bb[3] < view.s || L.bb[1] > view.n) continue;
+      const p = visibleInside(L.rings, toPx, clip); if (!p) continue; [x, y] = p;
+    }
+    const w = ctx.measureText(L.name).width, b = [x - w / 2 - 3, y - 9, x + w / 2 + 3, y + 9]; if (hit(b)) continue; placed.push(b);
     ctx.strokeText(L.name, x, y); ctx.fillText(L.name, x, y);
   }
   for (const [name, list] of rivers) {
     const w = ctx.measureText(name).width; let best = null, bl = 0;
     for (const it of list) for (const p of it.paths) {
-      const s = p.map(q => toPx(q[0], q[1])); let L = 0; for (let i = 1; i < s.length; i++) L += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]);
-      if (L > bl) { bl = L; best = s; }
+      const s = p.map(q => toPx(q[0], q[1]));
+      // tronçons continus à l'intérieur de la zone visible
+      let run = [], L = 0;
+      const flush = () => { if (run.length > 1 && L > bl) { bl = L; best = run; } run = []; L = 0; };
+      const add = (q) => { const l = run[run.length - 1]; if (l && Math.abs(l[0] - q[0]) < 0.01 && Math.abs(l[1] - q[1]) < 0.01) return; if (l) L += Math.hypot(q[0] - l[0], q[1] - l[1]); run.push(q); };
+      if (!live) { for (const q of s) add(q); flush(); }
+      else for (let k = 1; k < s.length; k++) {
+        const c = clipSeg(s[k - 1], s[k], clip);
+        if (!c) { flush(); continue; }
+        if (run.length && (Math.abs(run[run.length - 1][0] - c[0][0]) > 0.5 || Math.abs(run[run.length - 1][1] - c[0][1]) > 0.5)) flush();
+        add(c[0]); add(c[1]);
+        if (c[1] !== s[k]) flush();
+      }
+      flush();
     }
-    if (!best || bl < w * 1.3) continue;
+    if (!best || bl < w * 1.2) continue;
     let half = bl / 2, i = 1, seg = 0;
     for (; i < best.length; i++) { seg = Math.hypot(best[i][0] - best[i - 1][0], best[i][1] - best[i - 1][1]); if (half <= seg) break; half -= seg; }
     i = Math.min(i, best.length - 1); const a0 = best[i - 1], a1 = best[i], t = seg ? half / seg : 0;
     const x = a0[0] + (a1[0] - a0[0]) * t, y = a0[1] + (a1[1] - a0[1]) * t;
-    if (x < clip[0] || x > clip[2] || y < clip[1] || y > clip[3]) continue;
-    // orientation moyenne sur ± la moitié du texte
+    if (!inClip(x, y)) continue;
     const j0 = Math.max(0, i - 3), j1 = Math.min(best.length - 1, i + 2);
     let ang = Math.atan2(best[j1][1] - best[j0][1], best[j1][0] - best[j0][0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
-    const hw = (Math.abs(Math.cos(ang)) * w + Math.abs(Math.sin(ang)) * 14) / 2, hh = (Math.abs(Math.sin(ang)) * w + Math.abs(Math.cos(ang)) * 14) / 2;
+    const hw = (Math.abs(Math.cos(ang)) * w + Math.abs(Math.sin(ang)) * 15) / 2, hh = (Math.abs(Math.sin(ang)) * w + Math.abs(Math.cos(ang)) * 15) / 2;
     const b = [x - hw, y - hh, x + hw, y + hh]; if (hit(b)) continue; placed.push(b);
     ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.strokeText(name, 0, -1); ctx.fillText(name, 0, -1); ctx.restore();
   }
@@ -2016,15 +2055,15 @@ function drawHydro(ctx) {
   const [ax, ay] = w2s(B.w, B.n), [bx, by] = w2s(B.e, B.n);
   const mPerPx = haversine(B.n, B.w, B.n, B.e) / Math.max(1, Math.hypot(bx - ax, by - ay));
   hydroStyle(ctx, onImagery());
-  placeHydro(ctx, items, (lon, lat) => w2s(lon, lat), mPerPx, [-20, 40, innerWidth + 20, innerHeight - 20], true);
+  placeHydro(ctx, items, (lon, lat) => w2s(lon, lat), mPerPx, [0, 60, innerWidth - 60, innerHeight - 30], true, B);
 }
 async function hydroDrawOn(ctx, z, x, y, toPx) { // cartes perso
   if (z < 9) return true;
   const zf = Math.max(9, Math.min(14, z - 2)), d = z - zf, tx = x >> d, ty = y >> d, items = []; let ok = false;
   for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const i of [0, 1]) { const t = await hydroPreload(zf, tx + dx, ty + dy, i); if (t.st === 'ok') { ok = true; items.push(...t.items); } }
   const n = 2 ** z, lat = tLat(y + 0.5, n), mPerPx = 40075016.686 * Math.cos(lat * D2R) / (256 * n);
-  hydroStyle(ctx, true); ctx.fillStyle = '#0d47a1'; ctx.strokeStyle = 'rgba(255,255,255,.9)';
-  placeHydro(ctx, items, toPx, mPerPx, [-120, -20, 376, 276], false);
+  hydroStyle(ctx, false);
+  placeHydro(ctx, items, toPx, mPerPx, [-120, -20, 376, 276], false, null);
   return ok;
 }
 
