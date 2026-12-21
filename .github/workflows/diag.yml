@@ -7,17 +7,15 @@ jobs:
   diag:
     runs-on: ubuntu-latest
     steps:
-      - name: Variantes de requête GRHQ
+      - name: Export étiquettes GRHQ
         run: |
-          B="https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer/1/query?where=TOPONYME%20IS%20NOT%20NULL&geometry=-73.93,46.67,-73.91,46.69&geometryType=esriGeometryEnvelope&inSR=4326&outFields=TOPONYME,OBJECTID&returnGeometry=true"
-          t() { echo "=== $1"; curl -s -o /tmp/r.json -w 'HTTP %{http_code} %{size_download} o %{time_total}s\n' "$B$1"; python3 -c "import json;j=json.load(open('/tmp/r.json'));print('err',j.get('error'),'gt',j.get('geometryType'),'features',len(j.get('features',[])),[(f['attributes'].get('TOPONYME'),sum(len(r) for r in (f.get('geometry') or {}).get('rings',[]))) for f in j.get('features',[])][:5])"; }
-          t "&f=json"
-          t "&outSR=4326&f=json"
-          t "&outSR=4326&maxAllowableOffset=0.0000858&f=json"
-          t "&outSR=4326&geometryPrecision=5&f=json"
-          t "&outSR=4326&maxAllowableOffset=0.0000858&geometryPrecision=5&resultRecordCount=1000&f=json"
-          t "&outSR=4326&maxAllowableOffset=0.0000858&geometryPrecision=5&f=json"
-          t "&outSR=4326&maxAllowableOffset=0.0000858&resultRecordCount=1000&f=json"
-          t "&outSR=4326&resultRecordCount=1000&f=json"
-          t "&outSR=4326&returnCentroid=true&f=json"
-          echo; curl -s "https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer/1?f=json" | python3 -c "import json,sys;j=json.load(sys.stdin);print({k:j.get(k) for k in ['currentVersion','capabilities','supportsPagination','advancedQueryCapabilities','maxRecordCount','standardMaxRecordCount','tileMaxRecordCount','maxRecordCountFactor','supportsCoordinatesQuantization','hasGeometryProperties','supportsReturningQueryExtent']})"
+          mkdir out
+          for H in servicescarto.mern.gouv.qc.ca; do
+            curl -s -D out/h.txt -o out/lbl.png "https://$H/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer/export?bbox=-8232076.3441625815,5886752.92820952,-8224283.979807051,5893243.176525357&bboxSR=3857&imageSR=3857&size=800,800&format=png32&transparent=true&dpi=96&dynamicLayers=%5B%7B%22id%22%3A101%2C%22source%22%3A%7B%22type%22%3A%22mapLayer%22%2C%22mapLayerId%22%3A1%7D%2C%22definitionExpression%22%3A%22TOPONYME%20IS%20NOT%20NULL%22%2C%22drawingInfo%22%3A%7B%22renderer%22%3A%7B%22type%22%3A%22simple%22%2C%22symbol%22%3A%7B%22type%22%3A%22esriSFS%22%2C%22style%22%3A%22esriSFSNull%22%2C%22outline%22%3A%7B%22type%22%3A%22esriSLS%22%2C%22style%22%3A%22esriSLSNull%22%2C%22color%22%3A%5B0%2C0%2C0%2C0%5D%2C%22width%22%3A0%7D%7D%7D%2C%22showLabels%22%3Atrue%2C%22labelingInfo%22%3A%5B%7B%22labelExpression%22%3A%22%5BTOPONYME%5D%22%2C%22labelPlacement%22%3A%22esriServerPolygonPlacementAlwaysHorizontal%22%2C%22useCodedValues%22%3Afalse%2C%22symbol%22%3A%7B%22type%22%3A%22esriTS%22%2C%22color%22%3A%5B255%2C255%2C255%2C255%5D%2C%22haloColor%22%3A%5B0%2C22%2C55%2C235%5D%2C%22haloSize%22%3A1.6%2C%22font%22%3A%7B%22family%22%3A%22Arial%22%2C%22size%22%3A10%2C%22style%22%3A%22italic%22%2C%22weight%22%3A%22bold%22%7D%7D%2C%22minScale%22%3A0%2C%22maxScale%22%3A0%7D%5D%7D%7D%2C%7B%22id%22%3A100%2C%22source%22%3A%7B%22type%22%3A%22mapLayer%22%2C%22mapLayerId%22%3A0%7D%2C%22definitionExpression%22%3A%22TOPONYME%20IS%20NOT%20NULL%22%2C%22drawingInfo%22%3A%7B%22renderer%22%3A%7B%22type%22%3A%22simple%22%2C%22symbol%22%3A%7B%22type%22%3A%22esriSLS%22%2C%22style%22%3A%22esriSLSNull%22%2C%22color%22%3A%5B0%2C0%2C0%2C0%5D%2C%22width%22%3A0%7D%7D%2C%22showLabels%22%3Atrue%2C%22labelingInfo%22%3A%5B%7B%22labelExpression%22%3A%22%5BTOPONYME%5D%22%2C%22labelPlacement%22%3A%22esriServerLinePlacementCenterAlong%22%2C%22useCodedValues%22%3Afalse%2C%22symbol%22%3A%7B%22type%22%3A%22esriTS%22%2C%22color%22%3A%5B255%2C255%2C255%2C255%5D%2C%22haloColor%22%3A%5B0%2C22%2C55%2C235%5D%2C%22haloSize%22%3A1.6%2C%22font%22%3A%7B%22family%22%3A%22Arial%22%2C%22size%22%3A10%2C%22style%22%3A%22italic%22%2C%22weight%22%3A%22bold%22%7D%7D%2C%22minScale%22%3A0%2C%22maxScale%22%3A0%7D%5D%7D%7D%5D&f=image"
+            cat out/h.txt; file out/lbl.png; head -c 300 out/lbl.png | strings | head -5
+          done
+          curl -s "https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer?f=json" | python3 -c "import json,sys;j=json.load(sys.stdin);print('dyn',j.get('supportsDynamicLayers'),[ (l['id'],l['name']) for l in j['layers']])"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diag
+          path: out
