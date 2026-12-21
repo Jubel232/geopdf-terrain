@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.4.8';
+const APP_VERSION = '4.4.9';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -2649,7 +2649,7 @@ function vpLabelCands(T) { // candidats d'une tuile de données, calculés une s
   for (const f of t.mountain_peak?.feats || []) { if (!nm(f.p)) continue; out.push({ k: 'pk', t: nm(f.p), ele: f.p.ele, pri: 45 + (f.p.rank || 5) / 10, minz: 11.5, size: 10.5, pt: f.r[0] }); }
   for (const f of t.water_name?.feats || []) { if (!nm(f.p)) continue;
     if (f.type === 1) out.push({ k: 'wn', t: nm(f.p), pri: 50, minz: f.p.class === 'lake' ? 10 : 6, size: 11, pt: f.r[0] });
-    else if (f.type === 2) out.push({ k: 'rv', lake: true, t: nm(f.p), pri: 44, minz: 7, size: 12.5, line: f.r, bb: f.bb }); } // grands lacs : ligne médiane
+    else if (f.type === 2) out.push({ k: 'rv', lake: true, t: nm(f.p), pri: 44, minz: 7, size: 11, line: f.r, bb: f.bb }); } // grands lacs : ligne médiane
   const RC = { motorway: [9, 60], trunk: [9, 61], primary: [11, 62], secondary: [12, 64], tertiary: [13, 66], minor: [14.5, 70], service: [16, 74], track: [14.5, 72], path: [15.5, 76] };
   for (const f of t.transportation_name?.feats || []) { const c = RC[f.p.class]; if (!c || f.type !== 2) continue;
     const ref = f.p.ref ? String(f.p.ref).split(';')[0] : '', n = nm(f.p);
@@ -2703,30 +2703,34 @@ function vpLabelPass(ctx, list, zi, clip, noWater, collide = true) {
     const tw = c.w ?? (c.w = setF(font, ls).measureText(c.t).width); setF(font, ls); const need = isRef ? 4 : tw + 14, cxs = (clip[0] + clip[2]) / 2, cys = (clip[1] + clip[3]) / 2;
     if (water) { // texte courbe le long de la rivière ou de la ligne du lac
       setF(`italic 500 ${c.size}px ${VP_FONT}`, '0px'); // lettres placées une à une : espacement ajouté à la main
-      const chars = [...c.t], ls2 = c.lake ? 1.6 : 0.7, ws = c.ws ?? (c.ws = chars.map(ch => ctx.measureText(ch).width + ls2)), tw2 = ws.reduce((a, b) => a + b, 0);
-      let run = null;
+      const chars = [...c.t], ls2 = c.lake ? 1.1 : 0.7, ws = c.ws ?? (c.ws = chars.map(ch => ctx.measureText(ch).width + ls2)), tw2 = ws.reduce((a, b) => a + b, 0);
+      // position fixe sur la ligne (milieu, sinon quelques points fixes) : l'étiquette suit la carte au lieu de sauter
+      let gl = null, hb = null; const h = c.size * 0.7;
       for (const r of c.line) {
-        const pts = []; const st = Math.max(2, 2 * Math.floor(r.length / 800)); for (let i = 0; i < r.length; i += st) pts.push(P(r[i], r[i + 1]));
-        let cur = [];
-        const flush = () => { if (cur.length > 1) { let L = 0; for (let i = 1; i < cur.length; i++) L += Math.hypot(cur[i][0] - cur[i - 1][0], cur[i][1] - cur[i - 1][1]);
-          if (L >= tw2 + 18) { const m = cur[cur.length >> 1], sc = Math.hypot(m[0] - cxs, m[1] - cys) - L * 0.15; if (!run || sc < run.sc) run = { sc, pts: cur, L }; } } cur = []; };
-        for (const q of pts) { if (inClip(q[0], q[1], -6)) cur.push(q); else flush(); } flush();
+        if (gl) break;
+        const st = Math.max(2, 2 * Math.floor(r.length / 800)); let pts = []; for (let i = 0; i < r.length; i += st) pts.push(P(r[i], r[i + 1]));
+        if (r.length >= 2 && (r.length - 2) % st) pts.push(P(r[r.length - 2], r[r.length - 1]));
+        if (pts.length < 2) continue;
+        if (pts[pts.length - 1][0] < pts[0][0]) pts = pts.reverse(); // lecture de gauche à droite
+        const cd = [0]; for (let i = 1; i < pts.length; i++) cd.push(cd[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+        const L = cd[cd.length - 1]; if (L < tw2 + 12) continue;
+        const at = (d) => { let i = 1; while (i < cd.length - 1 && cd[i] < d) i++; const t = (d - cd[i - 1]) / Math.max(1e-6, cd[i] - cd[i - 1]);
+          return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]; };
+        for (const fr of [0.5, 0.33, 0.67, 0.2, 0.8]) {
+          let d = fr * L - tw2 / 2; if (d < 4 || d + tw2 > L - 4) continue;
+          const g = [], bx = []; let prev = null, ok = true;
+          for (let i = 0; i < chars.length; i++) {
+            const w = ws[i], p0 = at(d), p1 = at(d + w), m = at(d + w / 2), a = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+            if (prev != null && Math.abs(((a - prev + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) > 0.5) { ok = false; break; } // trop courbé
+            if (!inClip(m[0] - h, m[1] - h) || !inClip(m[0] + h, m[1] + h)) { ok = false; break; }
+            prev = a; g.push([chars[i], m[0], m[1], a]); bx.push([m[0] - h, m[1] - h, m[0] + h, m[1] + h]); d += w;
+          }
+          if (ok && g.length && !(collide && bx.some(hit))) { gl = g; hb = bx; break; }
+        }
       }
-      if (!run) continue;
-      let pts = run.pts; if (pts[pts.length - 1][0] < pts[0][0]) pts = pts.slice().reverse(); // lecture de gauche à droite
-      const cd = [0]; for (let i = 1; i < pts.length; i++) cd.push(cd[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-      const at = (d) => { let i = 1; while (i < cd.length - 1 && cd[i] < d) i++; const t = (d - cd[i - 1]) / Math.max(1e-6, cd[i] - cd[i - 1]);
-        return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]; };
-      const tot = tw2;
-      let d = (run.L - tot) / 2, prev = null, ok = true; const gl = [], hb = [], h = c.size * 0.7;
-      for (let i = 0; i < chars.length; i++) {
-        const w = ws[i], p0 = at(d), p1 = at(d + w), m = at(d + w / 2), a = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
-        if (prev != null && Math.abs(((a - prev + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) > 0.55) { ok = false; break; } // trop courbé
-        prev = a; gl.push([chars[i], m[0], m[1], a]); hb.push([m[0] - h, m[1] - h, m[0] + h, m[1] + h]); d += w;
-      }
-      if (!ok || !gl.length) continue;
+      if (!gl) continue;
       const mid = gl[gl.length >> 1];
-      if ((collide && hb.some(hit)) || near(c.t, mid[1], mid[2], c.lake ? 420 : 320)) continue; boxes.push(...hb); (placed.get(c.t) || placed.set(c.t, []).get(c.t)).push([mid[1], mid[2]]);
+      if (near(c.t, mid[1], mid[2], c.lake ? 420 : 320)) continue; boxes.push(...hb); (placed.get(c.t) || placed.set(c.t, []).get(c.t)).push([mid[1], mid[2]]);
       ctx.textAlign = 'center';
       for (const pass of [0, 1]) for (const [ch, x, y, a] of gl) { ctx.save(); ctx.translate(x, y); ctx.rotate(a);
         if (pass === 0) { ctx.lineWidth = c.lake ? 3 : 2.6; ctx.strokeStyle = 'rgba(255,255,255,.72)'; ctx.strokeText(ch, 0, 0); } else { ctx.fillStyle = c.lake ? '#2a679f' : '#2f6fa8'; ctx.fillText(ch, 0, 0); } ctx.restore(); }
