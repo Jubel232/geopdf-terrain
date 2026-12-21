@@ -23,7 +23,7 @@ def col(*keys, exclude=()):
         n = norm(c)
         if all(k in n for k in keys) and not any(x in n for x in exclude): return c
     return None
-c_name = col('toponyme', exclude=('id', 'date', 'specif', 'generique')) or col('nom')
+c_name = col('toponymeredresse') or col('toponyme', exclude=('id', 'date', 'specif', 'generique')) or col('nom')
 c_lat = col('lat'); c_lon = col('long')
 c_type = col('type', 'entit') or col('generique') or col('type')
 c_id = col('identifiant') or col('id')
@@ -31,8 +31,8 @@ print('Champs retenus :', c_name, c_lat, c_lon, c_type, c_id)
 from collections import Counter
 print('Types fréquents :', Counter(r.get(c_type, '') for r in rows).most_common(60))
 
-LAKE = re.compile(r'^(lac|lacs|etang|reservoir|bassin|lagune|plan d.eau)', re.I)
-RIVER = re.compile(r'^(riviere|fleuve|petite riviere|grande riviere|bras)', re.I)
+LAKE = re.compile(r'^(lac|lacs|etang|etangs|reservoir|partie de reservoir|bassin|lagune|plan d.eau)', re.I)
+RIVER = re.compile(r'^(riviere|fleuve)', re.I)
 def kind(r):
     t = norm(r.get(c_type, '')); n = norm(r.get(c_name, ''))
     if LAKE.match(t) or (not t and LAKE.match(n)): return 0
@@ -55,12 +55,14 @@ def q(layer, params):
             print('  nouvel essai', k, e); time.sleep(3 + 5 * k)
     raise SystemExit('GRHQ injoignable')
 def harvest(layer, where, fields, agg):
-    mx = q(layer, {'where': where, 'outStatistics': json.dumps([{'statisticType': 'max', 'onStatisticField': 'OBJECTID', 'outStatisticFieldName': 'm'}])})['features'][0]['attributes']['m'] or 0
+    try: mx = q(layer, {'where': '1=1', 'outStatistics': json.dumps([{'statisticType': 'max', 'onStatisticField': 'OBJECTID', 'outStatisticFieldName': 'm'}])})['features'][0]['attributes']['m'] or 0
+    except Exception as e: print('  statistique max impossible', repr(e)); mx = 4000000
     print(f'  couche {layer} : OBJECTID max {mx}')
     lo, n, step = 0, 0, 2000
     while lo < mx:
         j = q(layer, {'where': f'({where}) AND OBJECTID > {lo} AND OBJECTID <= {lo + step}', 'outFields': fields, 'returnGeometry': 'false'})
         fs = j.get('features', [])
+        if time.time() - t0 > 2400: print('  temps écoulé, arrêt de la lecture'); break
         if j.get('exceededTransferLimit') and step > 250: step //= 2; continue
         for f in fs: agg(f['attributes']); n += 1
         lo += step
@@ -75,12 +77,12 @@ def agg_riv(a):
     i = a.get('ID_COMMI_TOPON')
     if i: length[str(i).strip()] = length.get(str(i).strip(), 0) + (a.get('LONGUEUR_M') or 0)
 t0 = time.time()
-try:
-    harvest(1, "ID_COMMI_TOPON IS NOT NULL AND ID_COMMI_TOPON <> ''", 'ID_COMMI_TOPON,SUP_HA', agg_lake)
-    harvest(0, "ID_COMMI_TOPON IS NOT NULL AND ID_COMMI_TOPON <> '' AND O_STRAHLER >= 2", 'ID_COMMI_TOPON,LONGUEUR_M', agg_riv)
-except SystemExit as e: print('GRHQ :', e)
+for args in ((1, "ID_COMMI_TOPON IS NOT NULL AND ID_COMMI_TOPON <> ''", 'ID_COMMI_TOPON,SUP_HA', agg_lake),
+             (0, "ID_COMMI_TOPON IS NOT NULL AND ID_COMMI_TOPON <> '' AND O_STRAHLER >= 3", 'ID_COMMI_TOPON,LONGUEUR_M', agg_riv)):
+    try: harvest(*args)
+    except (SystemExit, Exception) as e: print('GRHQ couche', args[0], ':', repr(e))
 print(f'GRHQ : {len(size)} plans d\'eau, {len(length)} cours d\'eau ({time.time() - t0:.0f} s)')
-ex = list(size.items())[:5]; print('  exemples', ex, list(length.items())[:5])
+ex = list(size.items())[:5]; print('  exemples', ex, list(length.items())[:5]); print('  identifiants CTQ', [r.get(c_id) for r in rows[:5]])
 
 def zmin_lake(ha):
     if ha is None: return 13
@@ -103,7 +105,9 @@ for r in rows:
     if k == 0:
         ha = size.get(i); joined += ha is not None; z = zmin_lake(ha); nl += 1
     else:
-        m = length.get(i); joined += m is not None; z = zmin_riv(m); nr += 1
+        m = length.get(i); ha = size.get(i)
+        if m is None and ha is not None: m = ha * 1000  # rivière large : superficie (ha) ≈ longueur (m) / 1000 pour ~10 m de large
+        joined += m is not None; z = zmin_riv(m); nr += 1
     key = (math.floor(lon / G), math.floor(lat / G))
     tiles.setdefault(key, []).append([r[c_name].strip(), round(lon, 5), round(lat, 5), k, z])
 print(f'{nl} lacs, {nr} rivières, {joined} avec taille connue, {len(tiles)} tuiles')
