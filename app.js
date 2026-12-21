@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.1.5';
+const APP_VERSION = '4.1.6';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -2563,8 +2563,28 @@ function fillSettings() {
   $('setDecl').value = settings.decl; $('setRot').checked = settings.rot;
   $('setLabels').checked = settings.labels; $('setCache').checked = settings.cache;
   $('setCompass').checked = settings.compass; $('setTrackBtn').checked = settings.trackBtn; $('setAwake').checked = settings.keepAwake; $('setCadWarn').checked = settings.cadWarn;
-  document.querySelectorAll('.segc').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (settings[g.dataset.set] || (g.dataset.set === 'theme' ? 'light' : 'dd')))));
+  // Mise à jour à la demande : compare avec la version publiée, installe et recharge
+$('btnUpdate').onclick = async () => {
+  const btn = $('btnUpdate'), info = $('updInfo');
+  if (!navigator.onLine) { info.textContent = 'Hors ligne : connexion requise pour vérifier'; return; }
+  btn.disabled = true; info.textContent = 'Vérification…';
+  try {
+    const t = await (await fetch('./sw.js?v=' + Date.now(), { cache: 'no-store' })).text();
+    const latest = /APP_VERSION ([\w.]+)/.exec(t)?.[1];
+    if (latest && latest === APP_VERSION) { info.textContent = `À jour (version ${APP_VERSION})`; btn.disabled = false; return; }
+    info.textContent = latest ? `Installation de la version ${latest}…` : 'Installation de la dernière version…';
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) { await reg.update().catch(() => {}); }
+    // la page se recharge quand la nouvelle version prend le relais ; sinon on force après quelques secondes
+    setTimeout(async () => {
+      try { for (const k of await caches.keys()) if (k !== 'geopdf-data') await caches.delete(k); } catch {}
+      location.reload();
+    }, 6000);
+  } catch (e) { info.textContent = 'Vérification impossible : ' + e.message; btn.disabled = false; }
+};
+document.querySelectorAll('.segc').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (settings[g.dataset.set] || (g.dataset.set === 'theme' ? 'light' : 'dd')))));
   $('verInfo').textContent = 'Groma v' + APP_VERSION;
+  $('updInfo').textContent = `Version installée : ${APP_VERSION}`;
   $('setStore').textContent = '…';
   (navigator.storage?.estimate ? navigator.storage.estimate() : Promise.resolve(null)).then(e => {
     $('setStore').textContent = e ? `${(e.usage / 1048576).toFixed(0)} Mo utilisés${e.quota ? ` sur ${(e.quota / 1073741824).toFixed(1).replace('.', ',')} Go disponibles` : ''} (cartes, zones hors ligne, éléments)` : 'Inconnu';

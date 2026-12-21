@@ -1,5 +1,6 @@
 // Service worker : met toute l'app en cache pour un usage hors réseau
-const VERSION = 'geopdf-17f82c7c38';
+// APP_VERSION 4.1.6
+const VERSION = 'geopdf-19985f0186';
 const ASSETS = [
   './',
   './app.js',
@@ -206,7 +207,8 @@ const ASSETS = [
   './style.css'
 ];
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' : toujours la dernière version du serveur (pas une copie périmée du cache du navigateur)
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== 'geopdf-data').map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -214,6 +216,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  if (new URL(req.url).pathname.endsWith('/sw.js')) return; // vérification de version : toujours le réseau
   if (new URL(req.url).pathname.includes('/data/')) { // données : réseau d'abord, cache ensuite (hors ligne)
     e.respondWith((async () => {
       const c = await caches.open('geopdf-data');
