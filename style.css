@@ -79,8 +79,13 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .ebtns .pri{flex:2.2;background:var(--acc);border-color:var(--acc);color:#fff}
 .ebtns .ok{color:var(--ok)}
 
-.attrib{position:absolute;right:6px;bottom:calc(var(--panelH) + 4px);z-index:3;font-size:9.5px;color:#333;background:rgba(255,255,255,.75);padding:1px 5px;border-radius:4px;max-width:62%;text-align:right;transition:bottom .2s}
-.attrib:empty{display:none}
+.attrib{position:absolute;right:8px;bottom:calc(var(--panelH) + 8px);z-index:3;display:flex;align-items:flex-end;gap:6px;max-width:calc(100% - 90px);pointer-events:none;transition:bottom .2s}
+.attrib:has(.attxt:empty){display:none}
+.attrib button{pointer-events:auto;flex:0 0 auto;width:22px;height:22px;min-height:0;padding:0;border:0;border-radius:50%;background:rgba(255,255,255,.82);color:#3f4650;
+  font:italic 700 13px/22px Georgia,'Times New Roman',serif;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.22);-webkit-tap-highlight-color:transparent}
+.attxt{display:none;pointer-events:auto;font-size:10px;line-height:1.35;color:#333;background:rgba(255,255,255,.9);padding:5px 8px;border-radius:8px;text-align:right;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.attrib.open .attxt{display:block}
+.attrib.open button{background:var(--acc);color:#fff}
 
 .info{position:absolute;left:0;right:0;bottom:0;padding:0 0 calc(var(--sb) + 2px);background:var(--glass);border-top:1px solid var(--line);z-index:4;font-variant-numeric:tabular-nums;transition:transform .2s}
 .handle{height:14px;display:flex;align-items:center;justify-content:center;touch-action:none}
@@ -226,7 +231,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 
 :root[data-theme=dark] #viewport{background:#2a2d31}
 :root[data-theme=dark] #viewport.basemode{background:#2a2d31}
-:root[data-theme=dark] .attrib{background:rgba(28,31,36,.8);color:#c5cad1}
+:root[data-theme=dark] .attxt{background:rgba(28,31,36,.9);color:#c5cad1}
+:root[data-theme=dark] .attrib button{background:rgba(40,44,50,.85);color:#c5cad1}
 :root[data-theme=dark] .pill.off{background:#3a2e14;color:#f2c46d;border-color:#5a4720}
 :root[data-theme=dark] .banner{background:#3a2e14;color:#f2c46d;border-color:#5a4720}
 :root[data-theme=dark] .card img{background:#fff}

@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.7.2';
+const APP_VERSION = '4.7.3';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -746,7 +746,7 @@ async function loadTile({ e, k, id, i, z, x, y }) {
       if (!blob && S.noCors) { e.img = await loadImg(url); e.st = 'ok'; return; }
     }
     if (blob) { e.img = S.outline ? await outlineBitmap(blob) : await createImageBitmap(blob); e.st = 'ok'; } else e.st = 'none';
-  } catch { e.st = 'err'; }
+  } catch (er) { e.st = 'err'; if (S.mvt) console.warn('carte de base : tuile', z, x, y, er); }
 }
 
 // ============================================================ Accueil
@@ -1161,6 +1161,10 @@ function idealZoom() {
   const mpp = haversine(a[1], a[0], b[1], b[0]) / 100;
   return Math.log2((156543.034 * Math.cos(a[1] * D2R)) / mpp) + (DPR() >= 2 ? 0.6 : 0.2);
 }
+{ const box = $('attribBox'); let tm = 0; // sources de la carte derrière un petit « i »
+  const close = () => { box.classList.remove('open'); clearTimeout(tm); };
+  $('attribBtn').onclick = (ev) => { ev.stopPropagation(); if (box.classList.toggle('open')) { clearTimeout(tm); tm = setTimeout(close, 8000); } else close(); };
+  $('attrib').onclick = close; }
 function drawTiles() {
   vpThemeSync(); // apparence de la carte de base (claire / sombre)
   const dpr = DPR(), under = $('underCanvas'), over = $('tileCanvas');
@@ -2584,7 +2588,8 @@ function vc(c) {
     const R = r / 255, G = g / 255, B = b / 255, mx = Math.max(R, G, B), mn = Math.min(R, G, B), l = (mx + mn) / 2, d = mx - mn;
     let h = 0, sa = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
     if (d) h = mx === R ? ((G - B) / d) % 6 : mx === G ? (B - R) / d + 2 : (R - G) / d + 4;
-    const L2 = 0.12 + 0.7 * (1 - l); sa *= 0.45; // repli : inversion douce et désaturée const C = (1 - Math.abs(2 * L2 - 1)) * sa, X = C * (1 - Math.abs((h % 2) - 1)), M = L2 - C / 2;
+    if (h < 0) h += 6;
+    const L2 = 0.12 + 0.7 * (1 - l); sa *= 0.45; /* repli : inversion douce et désaturée */ const C = (1 - Math.abs(2 * L2 - 1)) * sa, X = C * (1 - Math.abs((h % 2) - 1)), M = L2 - C / 2;
     const [r1, g1, b1] = h < 1 ? [C, X, 0] : h < 2 ? [X, C, 0] : h < 3 ? [0, C, X] : h < 4 ? [0, X, C] : h < 5 ? [X, 0, C] : [C, 0, X];
     t = [Math.round((r1 + M) * 255), Math.round((g1 + M) * 255), Math.round((b1 + M) * 255)];
   }
