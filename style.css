@@ -41,7 +41,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .badge{display:inline-block;font-size:11.5px;padding:2px 7px;border-radius:99px;margin-top:5px;border:1px solid}
 .badge.ok{background:var(--ok-bg);color:var(--ok-tx);border-color:transparent}
 .badge.no{background:var(--no-bg);color:var(--no-tx);border-color:transparent}
-.badge.here{background:var(--accbg);color:#174ea6;border-color:#c9dafc;margin-left:4px}
+.badge.here{background:var(--accbg);color:var(--acc);border-color:transparent;margin-left:4px}
 .card .ib{color:var(--mut)}
 .empty{color:var(--mut);text-align:center;padding:18px 10px;font-size:14px}
 .btn-import{position:fixed;left:16px;right:16px;bottom:calc(var(--sb) + 16px);display:flex;align-items:center;justify-content:center;gap:8px;

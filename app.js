@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.2';
+const APP_VERSION = '4.2.1';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -611,7 +611,7 @@ async function renderList() {
     }
     el.innerHTML = `<img alt="" src="${m.thumb || ''}"><div class="meta"><div class="name"></div>
       <div class="sub">${(m.size / 1048576).toFixed(1).replace('.', ',')} Mo · ${new Date(m.added).toLocaleDateString('fr-CA')}${m.kind === 'tiles' ? ` · carte perso, zoom ${m.zmin}–${m.zmax}` : ''}</div>
-      ${m.geo ? `<span class="badge ok">Géoréférencée${m.kind === 'tiles' ? '' : ' · ' + escapeHtml(m.geo.crs.name)}</span>` : '<span class="badge no">Non géoréférencée</span>'}${here}</div>
+      ${m.geo ? `<span class="badge ok">Géoréférencée</span>` : '<span class="badge no">Non géoréférencée</span>'}${here}</div>
       <button class="ib ren" aria-label="Renommer">${icon('edit')}</button><button class="ib shr" aria-label="Partager">${icon('share')}</button><button class="ib del" aria-label="Supprimer">${icon('trash')}</button>`;
     el.querySelector('.name').textContent = m.name;
     el.addEventListener('click', (e) => { if (!e.target.closest('.ib')) (m.kind === 'tiles' ? openTileMap(m) : openMap(m.id)); });
