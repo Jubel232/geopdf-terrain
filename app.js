@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.3.3';
+const APP_VERSION = '4.4';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -487,6 +487,34 @@ const confirmBox = async (msg, yes = 'Supprimer') => !!(await form({ title: msg,
 const CAD_URL = 'https://geo.environnement.gouv.qc.ca/donnees/rest/services/Reference/Cadastre_allege/MapServer';
 const GEOD_URL = 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/RESEAU_GEODESIQUE_WMS/MapServer';
 const TRQ_URL = 'https://servicescarto.mffp.gouv.qc.ca/pes/rest/services/Territoire/TRQ_WMS/MapServer';
+const STF_URL = 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Forets/STF_WMS/MapServer';
+const TRQ_EXPORT = 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/TRQ_WMS/MapServer';
+// Territoire libre (approximation) : forêt publique provinciale (STF, domanialité adaptée par le MRNF) moins les territoires
+// structurés ou protégés du TRQ (zecs, réserves fauniques, pourvoiries à droits exclusifs, parcs, réserves écologiques, TEC, AFC…)
+const LIBRE_OUT = [0, 2, 3, 4, 5, 8, 10, 11, 12, 13, 14, 15, 16];
+async function comboTile(S, z, x, y, hd = false, signal) {
+  const N = hd ? 512 : 256, R = 20037508.342789244, size = (2 * R) / 2 ** z, minx = -R + x * size, maxy = R - y * size;
+  const ex = (url, dyn) => fetch(`${url}/export`, { method: 'POST', mode: 'cors', signal, body: new URLSearchParams({ bbox: `${minx},${maxy - size},${minx + size},${maxy}`, bboxSR: '3857', imageSR: '3857', size: `${N},${N}`, format: 'png32', transparent: 'true', dpi: '96', dynamicLayers: JSON.stringify(dyn), f: 'image' }) });
+  const fill = (c) => ({ type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSSolid', color: c, outline: { type: 'esriSLS', style: 'esriSLSNull', color: [0, 0, 0, 0], width: 0 } } });
+  const [a, b] = await Promise.all([
+    ex(STF_URL, [{ id: 900, source: { type: 'mapLayer', mapLayerId: z >= 11 ? 57 : 58 }, drawingInfo: { renderer: fill([46, 160, 67, 255]), showLabels: false } }]),
+    ex(TRQ_EXPORT, LIBRE_OUT.map((id, i) => ({ id: 950 + i, source: { type: 'mapLayer', mapLayerId: id }, drawingInfo: { renderer: fill([0, 0, 0, 255]), showLabels: false } })))]);
+  if (!a.ok) throw new Error('STF ' + a.status);
+  const A = await createImageBitmap(await a.blob()), Bm = b.ok ? await createImageBitmap(await b.blob()) : null;
+  const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
+  g.drawImage(A, 0, 0, N, N); A.close?.();
+  if (Bm) { g.globalCompositeOperation = 'destination-out'; g.drawImage(Bm, 0, 0, N, N); Bm.close?.(); }
+  // teinte douce à l'intérieur, liseré vert net sur les limites (pas aux bords de la tuile)
+  const im = g.getImageData(0, 0, N, N), d = im.data, on = (i) => d[i * 4 + 3] > 96, e = Math.max(1, N / 256);
+  const o = new Uint8ClampedArray(d.length);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x; if (!on(i)) continue;
+    let edge = false; for (let k = 1; k <= e && !edge; k++) edge = (x >= k && !on(i - k)) || (x < N - k && !on(i + k)) || (y >= k && !on(i - k * N)) || (y < N - k && !on(i + k * N));
+    o[i * 4] = edge ? 34 : 46; o[i * 4 + 1] = edge ? 125 : 160; o[i * 4 + 2] = edge ? 45 : 67; o[i * 4 + 3] = edge ? 215 : 58;
+  }
+  g.putImageData(new ImageData(o, N, N), 0, 0);
+  return new Promise((res, rej) => c.toBlob(bl => (bl ? res(bl) : rej(new Error('image'))), 'image/png'));
+}
 const AQR_URL = 'https://servicescarto.mrnf.gouv.qc.ca/pes/rest/services/Territoire/AQreseauPlus_WMS/MapServer';
 // Sentiers fédérés : couleurs officielles (Trans-Québec bleu, régional vert, local orange), liseré blanc pour l'imagerie ; quad en tirets
 function trailDyn(kind) {
@@ -532,6 +560,8 @@ const SOURCES = {
     attr: 'Cadastre © Gouvernement du Québec', export: CAD_URL,
     dyn: [{ id: 0, source: { type: 'mapLayer', mapLayerId: 0 }, drawingInfo: { showLabels: false, renderer: { type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSNull', outline: { type: 'esriSLS', style: 'esriSLSSolid', color: [198, 40, 40, 255], width: 1.1 } } } } }] },
   cadl: { short: 'Nos de lots', name: 'Numéros de lots', kind: 'aux', hidden: true, zmin: 16, zmax: 16, dl: false, vector: true, urls: [''], vurl: (z, x, y) => cadlUrl(z, x, y) },
+  libre: { short: 'Terr. libre', zc: '#2e7d32', name: 'Territoire libre (approx.)', kind: 'overlay', zmin: 5, zmax: 20, dlMax: 14, printMax: 14, dl: true, combo: true,
+    attr: 'Terres publiques (STF) et territoires récréatifs (TRQ) © Gouvernement du Québec (CC BY 4.0)', urls: [STF_URL] },
   trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 11, dlMax: 11, printMax: 11, dl: true, query: true, vector: true,
     attr: 'Territoires récréatifs © Gouvernement du Québec (CC BY 4.0)', urls: [''] },
   hydro: { short: 'Noms plans d\'eau', zc: '#1565c0', name: 'Noms des lacs et rivières', kind: 'overlay', zmin: 7, zmax: 20, dl: false, vector: true, urls: [],
@@ -656,7 +686,10 @@ async function loadTile({ e, k, id, i, z, x, y }) {
     if (!blob && S.local) { e.st = 'none'; return; }
     if (!blob && navigator.onLine) {
       const url = tileUrl(S, i, z, x, y);
-      if (!S.noCors) {
+      if (S.combo) { const ac = new AbortController(), to = setTimeout(() => ac.abort(), TILE_TIMEOUT);
+        try { blob = await comboTile(S, z, x, y, false, ac.signal); if (settings.cache && blob.size) dbPut('tiles', { k, blob, t: Date.now() }).catch(() => {}); }
+        catch { e.st = 'err'; return; } finally { clearTimeout(to); } }
+      else if (!S.noCors) {
         const ac = new AbortController(), to = setTimeout(() => ac.abort(), TILE_TIMEOUT);
         try {
           const r = await fetchTile(S, i, z, x, y, false, ac.signal);
@@ -2973,6 +3006,7 @@ async function fillBases() {
     mk('checkbox', 'ov', settings.overlays.includes(id), S.name, ({
       cadastre: 'Interrogeable · visible à partir d\'environ 1:30 000 · titre indicatif seulement',
       trq: 'Interrogeable · limites des zecs, réserves fauniques et parcs (Sépaq)',
+      libre: 'Terres publiques hors zecs, réserves fauniques, pourvoiries à droits exclusifs, parcs et aires protégées · approximation (domanialité adaptée par le MRNF), vérifie toujours la réglementation',
       geod: 'Interrogeable · visible à partir d\'environ 1:250 000',
       hydro: 'Toponymes officiels des lacs et rivières · étiquettes seulement · rapide et utilisable hors ligne',
       moto: 'Interrogeable · réseau fédéré FCMQ et Route Blanche (Trans-Québec, régional, local) · droit d\'accès requis',
@@ -3134,6 +3168,7 @@ async function runDownload(zone, list) {
         if (have) { ok++; bytes += have.blob.size; }
         else {
           if (SOURCES[id].vector) { const blob = textBlob(await fetchArcText(tileUrl(SOURCES[id], i, z, x, y))); await dbPut('tiles', { k, blob, t: Date.now() }); ok++; bytes += blob.size; }
+          else if (SOURCES[id].combo) { const blob = await comboTile(SOURCES[id], z, x, y); await dbPut('tiles', { k, blob, t: Date.now() }); ok++; bytes += blob.size; }
           else {
             const res = await fetchTile(SOURCES[id], i, z, x, y);
             if (res.ok) { const blob = await res.blob(); await dbPut('tiles', { k, blob, t: Date.now() }); ok++; bytes += blob.size; if (vp) vpBytes += blob.size; } else fail++;
@@ -3292,8 +3327,9 @@ async function tileBitmap(id, i, z, x, y, hd = false) {
   let blob = (await dbGet('tiles', k))?.blob;
   if (!blob) {
     if (!navigator.onLine || SOURCES[id].local) return null;
-    const r = await fetchTile(SOURCES[id], i, z, x, y, hd);
-    if (!r.ok) return null; blob = await r.blob();
+    if (SOURCES[id].combo) blob = await comboTile(SOURCES[id], z, x, y, hd).catch(() => null);
+    else { const r = await fetchTile(SOURCES[id], i, z, x, y, hd); if (!r.ok) return null; blob = await r.blob(); }
+    if (!blob) return null;
     if (settings.cache) dbPut('tiles', { k, blob, t: Date.now() }).catch(() => {});
   }
   return SOURCES[id].outline ? outlineBitmap(blob) : createImageBitmap(blob);
@@ -3452,7 +3488,7 @@ async function buildCustomMap({ name, B, poly, z, srcs, withFeats }) {
   if (rr?.action === 'share') exportTileMapPdf(meta);
 }
 // Superpositions gardées avec une carte vectorielle (dans le cache commun, comme une zone hors ligne)
-const VEC_OV_LEVELS = { cadastre: [15, 16], moto: [6, 15], quad: [6, 15], geod: [11, 16], trq: [5, 11] };
+const VEC_OV_LEVELS = { libre: [5, 14], cadastre: [15, 16], moto: [6, 15], quad: [6, 15], geod: [11, 16], trq: [5, 11] };
 function vecMapLists(B, poly, ovs) {
   const v = [], d = []; let o = [];
   for (let z = 3; z <= VP_MAXD; z++) { if (z === 13) continue; for (const [x, y] of cmTiles(B, poly, z)) v.push(['v', z, x, y]); }
@@ -3487,7 +3523,7 @@ async function buildVectorMap({ name, B, poly, srcs, withFeats }) {
       if (item[0] === 'o') { // superposition : cache commun (clé habituelle), comme une zone hors ligne
         const [, oid, i, z, x, y] = item, S = SOURCES[oid], k = tkey(oid, i, z, x, y);
         try { if (!(await dbGet('tiles', k))) { let blob = null;
-          if (S.vector) blob = textBlob(await fetchArcText(tileUrl(S, i, z, x, y))); else { const r = await fetchTile(S, i, z, x, y); if (r.ok) blob = await r.blob(); }
+          if (S.vector) blob = textBlob(await fetchArcText(tileUrl(S, i, z, x, y))); else if (S.combo) blob = await comboTile(S, z, x, y); else { const r = await fetchTile(S, i, z, x, y); if (r.ok) blob = await r.blob(); }
           if (blob) { await dbPut('tiles', { k, blob, t: Date.now() }); bytes += blob.size; } } } catch {}
         done++; if (done % 6 === 0 || done === list.length) pg.set(done / list.length, `${done} / ${list.length} tuiles · ${fmtMo(bytes)}`); continue;
       }
