@@ -115,6 +115,9 @@ for (ix, iy), L in tiles.items():
     L.sort(key=lambda a: a[4])
     s = json.dumps(L, ensure_ascii=False, separators=(',', ':'))
     open(os.path.join(out, f'{ix}_{iy}.json'), 'w', encoding='utf-8').write(s); tot += len(s.encode())
+low = sorted((e for L in tiles.values() for e in L if e[4] <= 10), key=lambda a: a[4])
+open(os.path.join(out, 'low.json'), 'w', encoding='utf-8').write(json.dumps(low, ensure_ascii=False, separators=(',', ':')))
+print(f'Vue d\'ensemble : {len(low)} noms (zoom ≤ 10)')
 json.dump({'grid': G, 'tiles': sorted(f'{ix}_{iy}' for ix, iy in tiles), 'source': 'Toponymes officiels © Commission de toponymie du Québec; tailles GRHQ © MRNF (CC BY 4.0)', 'built': time.strftime('%Y-%m-%d')},
           open(os.path.join(out, 'meta.json'), 'w'), separators=(',', ':'))
 print(f'Écrit : {len(tiles)} tuiles, {tot / 1e6:.1f} Mo')
