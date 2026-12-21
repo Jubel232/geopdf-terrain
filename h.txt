@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Cache-Control: must-revalidate,max-age=0,public
+Content-Length: 11216
+Content-Type: image/png
+ETag: "f04ed0be"
+Vary: Origin
+X-Content-Type-Options: nosniff
+Date: Mon, 21 Dec 2026 00:26:28 GMT
+Set-Cookie: TS0168a314=01ceea7fe8f89120cc4bbd2ea1c5dff4ddf12d476fe1ccb467bc3403c879a9358dca5024c417576a09c6c4fdef7b7363e057c75780; Path=/; Secure; HttpOnly
+
