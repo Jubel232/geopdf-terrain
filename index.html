@@ -40,28 +40,39 @@
     <h1>Réglages</h1>
   </header>
   <main class="setmain">
-        <label class="setting">Thème
-          <select id="setTheme"><option value="light">Clair</option><option value="dark">Sombre</option><option value="auto">Automatique</option></select>
-        </label>
-        <label class="setting">Coordonnées
-          <select id="setFmt"><option value="dd">Degrés décimaux</option><option value="dms">Deg. min. sec.</option><option value="proj">Projetées (E/N)</option></select>
-        </label>
-        <p class="hint">En « Projetées » : système de la carte PDF, sinon NAD83(CSRS) MTM selon la longitude (UTM hors Québec).</p>
-        <label class="setting">Rotation à deux doigts <input id="setRot" type="checkbox"></label>
-        <label class="setting">Étiquettes des points <input id="setLabels" type="checkbox"></label>
-        <label class="setting">Garder en cache les tuiles consultées <input id="setCache" type="checkbox"></label>
-        <label class="setting">Déclinaison magnétique (°, Est +)
-          <input id="setDecl" type="number" step="0.1" inputmode="decimal">
-        </label>
-        <p class="hint">Boussole du téléphone = nord magnétique sur plusieurs modèles (≈ −14° à Montréal). Laisse 0 si elle donne déjà le nord vrai.</p>
-        <label class="setting">Boussole active au démarrage <input id="setCompass" type="checkbox"></label>
-        <p class="hint">Oriente le cône de ta position avec le capteur du téléphone. Sur iPhone, l'accès « Mouvement et orientation » est demandé au premier toucher sur la carte.</p>
-        <label class="setting">Bouton de trace sur la carte <input id="setTrackBtn" type="checkbox"></label>
-        <p class="hint">La trace se démarre aussi depuis le bouton + (« Enregistrer une trace »).</p>
-        <label class="setting">Garder l'écran allumé pendant une trace <input id="setAwake" type="checkbox"></label>
-        <label class="setting">Avertissement du cadastre <input id="setCadWarn" type="checkbox"></label>
-        <p class="hint" id="verInfo"></p>
-        <p class="hint"><a href="guide.html" target="_blank" style="color:var(--acc)">Guide d'installation (iPhone et Android)</a></p>
+    <h3 class="sh">Apparence</h3>
+    <div class="sgroup">
+      <div class="srow col"><div class="st"><span>Thème</span><small>La barre d'état du téléphone suit le thème au prochain lancement.</small></div>
+        <div class="segc" data-set="theme"><button data-v="light">Clair</button><button data-v="dark">Sombre</button><button data-v="auto">Auto</button></div></div>
+    </div>
+    <h3 class="sh">Carte</h3>
+    <div class="sgroup">
+      <div class="srow col"><div class="st"><span>Coordonnées affichées</span><small>Projetées : système de la carte PDF, sinon NAD83(CSRS) MTM selon la longitude (UTM hors Québec).</small></div>
+        <div class="segc" data-set="fmt"><button data-v="dd">Décimales</button><button data-v="dms">D° M' S"</button><button data-v="proj">E / N</button></div></div>
+      <label class="srow"><div class="st"><span>Rotation à deux doigts</span><small>Le bouton nord remet la carte droite.</small></div><input id="setRot" class="sw" type="checkbox"></label>
+      <label class="srow"><div class="st"><span>Noms de mes points sur la carte</span></div><input id="setLabels" class="sw" type="checkbox"></label>
+      <label class="srow"><div class="st"><span>Avertissement du cadastre</span><small>Rappel « à titre indicatif » quand la couche est activée.</small></div><input id="setCadWarn" class="sw" type="checkbox"></label>
+    </div>
+    <h3 class="sh">Position et boussole</h3>
+    <div class="sgroup">
+      <label class="srow"><div class="st"><span>Boussole active au démarrage</span><small>Sur iPhone, l'accès « Mouvement et orientation » est demandé au premier toucher sur la carte.</small></div><input id="setCompass" class="sw" type="checkbox"></label>
+      <label class="srow"><div class="st"><span>Déclinaison magnétique</span><small>Si ta boussole donne le nord magnétique (≈ −14° à Montréal). Sinon, laisse 0.</small></div><span class="num"><input id="setDecl" type="number" step="0.1" inputmode="decimal">°</span></label>
+    </div>
+    <h3 class="sh">Traces</h3>
+    <div class="sgroup">
+      <label class="srow"><div class="st"><span>Garder l'écran allumé pendant une trace</span><small>Le téléphone suspend le GNSS d'une app web quand l'écran se verrouille.</small></div><input id="setAwake" class="sw" type="checkbox"></label>
+      <label class="srow"><div class="st"><span>Bouton de trace sur la carte</span><small>Sinon : panneau du bas (boussole) ou bouton +.</small></div><input id="setTrackBtn" class="sw" type="checkbox"></label>
+    </div>
+    <h3 class="sh">Hors ligne et stockage</h3>
+    <div class="sgroup">
+      <label class="srow"><div class="st"><span>Garder les tuiles consultées</span><small>Les secteurs déjà vus restent disponibles sans réseau.</small></div><input id="setCache" class="sw" type="checkbox"></label>
+      <div class="srow"><div class="st"><span>Espace utilisé par l'app</span><small id="setStore">—</small></div></div>
+    </div>
+    <h3 class="sh">À propos</h3>
+    <div class="sgroup">
+      <a class="srow link" href="guide.html" target="_blank"><div class="st"><span>Guide d'installation</span><small>iPhone et Android</small></div><span class="chev">›</span></a>
+      <div class="srow"><div class="st"><span id="verInfo">Groma</span><small>Données : Gouvernement du Québec, RNCan, Esri, OpenStreetMap (voir l'attribution sur la carte).</small></div></div>
+    </div>
   </main>
 </section>
 
@@ -123,35 +134,40 @@
     <div id="panelHandle" class="handle"><span></span></div>
     <div id="panelMini" class="mini"></div>
     <div id="panelFull" class="full">
-      <div class="prow c"><span data-i="locate" class="pi"></span><span id="pMe" class="pv"></span><span id="pAcc" class="pa"></span></div>
-      <div class="instr2">
+      <div class="prow c pme"><span data-i="locate" class="pi"></span><span id="pMe" class="pv"></span><span id="pAcc" class="pa"></span></div>
+      <div class="instr3">
         <div class="side">
-          <div class="cell"><b id="iSpd">—</b><small>Vitesse</small></div>
-          <div class="cell"><b id="iAlt">—</b><small>Altitude GNSS</small></div>
-          <div class="cell"><b id="iTime">—</b><small>Heure du point</small></div>
+          <div class="met"><small>Vitesse</small><b id="iSpd">—</b></div>
+          <div class="met"><small>Altitude GNSS</small><b id="iAlt">—</b></div>
         </div>
         <div id="roseBox" class="rosebox">
-          <svg viewBox="0 0 120 120" class="rose2">
-            <circle cx="60" cy="60" r="57" fill="var(--surf)" stroke="var(--line)" stroke-width="1.5"/>
-            <g id="roseG" style="transform-origin:60px 60px;transition:transform .25s">
-              <g style="color:var(--mut)"><line x1="60" y1="6" x2="60" y2="14" transform="rotate(0 60 60)" stroke="currentColor" stroke-width="1.6"/><line x1="60" y1="9" x2="60" y2="14" transform="rotate(30 60 60)" stroke="currentColor" stroke-width="1"/><line x1="60" y1="9" x2="60" y2="14" transform="rotate(60 60 60)" stroke="currentColor" stroke-width="1"/><line x1="60" y1="6" x2="60" y2="14" transform="rotate(90 60 60)" stroke="currentColor" stroke-width="1.6"/><line x1="60" y1="9" x2="60" y2="14" transform="rotate(120 60 60)" stroke="currentColor" stroke-width="1"/><line x1="60" y1="9" x2="60" y2="14" transform="rotate(150 60 60)" stroke="currentColor" stroke-width="1"/><line x1="60" y1="6" x2="60" y2="14" transform="rotate(180 60 60)" stroke="currentColor" stroke-width="1.6"/><line x1="60" y1="9" x2="60" y2="14" transform="rotate(210 60 60)" stroke="currentColor" stroke-width="1"/><line x1="60" y1="9" x2="60" y2="14" transform="rotate(240 60 60)" stroke="currentColor" stroke-width="1"/><line x1="60" y1="6" x2="60" y2="14" transform="rotate(270 60 60)" stroke="currentColor" stroke-width="1.6"/><line x1="60" y1="9" x2="60" y2="14" transform="rotate(300 60 60)" stroke="currentColor" stroke-width="1"/><line x1="60" y1="9" x2="60" y2="14" transform="rotate(330 60 60)" stroke="currentColor" stroke-width="1"/></g>
-              <text x="60" y="27" text-anchor="middle" font-size="13" font-weight="700" fill="#c62828">N</text>
-              <text x="97" y="64.5" text-anchor="middle" font-size="11" fill="var(--mut)">E</text>
-              <text x="60" y="101" text-anchor="middle" font-size="11" fill="var(--mut)">S</text>
-              <text x="23" y="64.5" text-anchor="middle" font-size="11" fill="var(--mut)">O</text>
+          <svg viewBox="0 0 160 160" class="rose2">
+            <defs>
+              <radialGradient id="rgFace" cx="50%" cy="40%" r="65%"><stop offset="0" style="stop-color:var(--surf)"/><stop offset="1" style="stop-color:var(--surf2)"/></radialGradient>
+              <linearGradient id="rgRing" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--line)"/><stop offset="1" style="stop-color:var(--mut)" stop-opacity=".35"/></linearGradient>
+            </defs>
+            <circle cx="80" cy="80" r="77" fill="url(#rgFace)" stroke="url(#rgRing)" stroke-width="3"/>
+            <g id="roseG" style="transform-origin:80px 80px;transition:transform .25s ease-out">
+              <g style="stroke:var(--mut)"><line x1="80" y1="9" x2="80" y2="20" transform="rotate(0 80 80)" stroke-width="2"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(5 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(10 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(15 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(20 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(25 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="9" x2="80" y2="20" transform="rotate(30 80 80)" stroke-width="2"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(35 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(40 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(45 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(50 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(55 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="9" x2="80" y2="20" transform="rotate(60 80 80)" stroke-width="2"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(65 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(70 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(75 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(80 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(85 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="9" x2="80" y2="20" transform="rotate(90 80 80)" stroke-width="2"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(95 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(100 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(105 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(110 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(115 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="9" x2="80" y2="20" transform="rotate(120 80 80)" stroke-width="2"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(125 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(130 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(135 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(140 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(145 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="9" x2="80" y2="20" transform="rotate(150 80 80)" stroke-width="2"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(155 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(160 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(165 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(170 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(175 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="9" x2="80" y2="20" transform="rotate(180 80 80)" stroke-width="2"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(185 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(190 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(195 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(200 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(205 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="9" x2="80" y2="20" transform="rotate(210 80 80)" stroke-width="2"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(215 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(220 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(225 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(230 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(235 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="9" x2="80" y2="20" transform="rotate(240 80 80)" stroke-width="2"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(245 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(250 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(255 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(260 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(265 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="9" x2="80" y2="20" transform="rotate(270 80 80)" stroke-width="2"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(275 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(280 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(285 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(290 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(295 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="9" x2="80" y2="20" transform="rotate(300 80 80)" stroke-width="2"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(305 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(310 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(315 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(320 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(325 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="9" x2="80" y2="20" transform="rotate(330 80 80)" stroke-width="2"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(335 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(340 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(345 80 80)" stroke-width="1" opacity=".5"/><line x1="80" y1="10" x2="80" y2="17" transform="rotate(350 80 80)" stroke-width="1.2" opacity=".8"/><line x1="80" y1="10" x2="80" y2="14" transform="rotate(355 80 80)" stroke-width="1" opacity=".5"/></g>
+              <text x="80" y="37" transform="rotate(30 80 80)" text-anchor="middle" font-size="8.5" style="fill:var(--mut)">30</text><text x="80" y="37" transform="rotate(60 80 80)" text-anchor="middle" font-size="8.5" style="fill:var(--mut)">60</text><text x="80" y="37" transform="rotate(120 80 80)" text-anchor="middle" font-size="8.5" style="fill:var(--mut)">120</text><text x="80" y="37" transform="rotate(150 80 80)" text-anchor="middle" font-size="8.5" style="fill:var(--mut)">150</text><text x="80" y="37" transform="rotate(210 80 80)" text-anchor="middle" font-size="8.5" style="fill:var(--mut)">210</text><text x="80" y="37" transform="rotate(240 80 80)" text-anchor="middle" font-size="8.5" style="fill:var(--mut)">240</text><text x="80" y="37" transform="rotate(300 80 80)" text-anchor="middle" font-size="8.5" style="fill:var(--mut)">300</text><text x="80" y="37" transform="rotate(330 80 80)" text-anchor="middle" font-size="8.5" style="fill:var(--mut)">330</text>
+              <text x="80" y="38" text-anchor="middle" font-size="15" font-weight="800" fill="#d32f2f">N</text>
+              <text x="122" y="85" text-anchor="middle" font-size="13" font-weight="700" style="fill:var(--txt)">E</text>
+              <text x="80" y="131" text-anchor="middle" font-size="13" font-weight="700" style="fill:var(--txt)">S</text>
+              <text x="38" y="85" text-anchor="middle" font-size="13" font-weight="700" style="fill:var(--txt)">O</text>
             </g>
-            <path d="M60 2 L65 13 L55 13 Z" fill="#c62828"/>
-            <text id="iHdg" x="60" y="62" text-anchor="middle" font-size="20" font-weight="700" fill="var(--txt)">—</text>
-            <text id="iHdgC" x="60" y="77" text-anchor="middle" font-size="10" fill="var(--mut)"></text>
+            <path d="M80 3 L86.5 15 L73.5 15 Z" fill="#d32f2f"/>
+            <circle cx="80" cy="80" r="27" style="fill:var(--surf);stroke:var(--line)"/>
+            <text id="iHdg" x="80" y="83" text-anchor="middle" font-size="19" font-weight="800" style="fill:var(--txt)">—</text>
+            <text id="iHdgC" x="80" y="97" text-anchor="middle" font-size="9" font-weight="600" style="fill:var(--mut)"></text>
           </svg>
         </div>
         <div class="side">
-          <div class="cell"><b id="iAcc">—</b><small>Précision</small></div>
-          <div class="cell"><b id="iTrk">—</b><small>Trace</small></div>
-          <div class="cell"><b id="iDecl">—</b><small>Déclinaison</small></div>
+          <div class="met"><small>Précision</small><b id="iAcc">—</b></div>
+          <div class="met"><small>Trace</small><b id="iTrk">—</b></div>
         </div>
       </div>
-      <div class="prow c"><span data-i="cross" class="pi"></span><span id="pCross" class="pv"></span><span id="pDist" class="pa"></span></div>
+      <div class="prow c pcross"><span data-i="cross" class="pi"></span><span id="pCross" class="pv"></span><span id="pDist" class="pa"></span></div>
+      <button id="btnTrackP" class="trackbtn"></button>
     </div>
   </footer>
 
