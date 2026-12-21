@@ -1,0 +1,33 @@
+name: Noms des lacs et rivières
+on:
+  push:
+    paths: ['tools/build_hydro.py', '.github/workflows/hydro.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '41 6 3 * *'   # chaque mois (nouveaux toponymes officiels)
+permissions:
+  contents: write
+concurrency: hydro
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Toponymes officiels (Commission de toponymie, CC BY 4.0)
+        run: curl -fL --retry 3 -o topo.csv "https://www.donneesquebec.ca/recherche/dataset/0d7c1c75-4a46-4a65-bf60-5f7847121055/resource/50ed47a8-51dd-4756-81b6-c8b67a0420f1/download/toponymes_officiels.csv" && ls -la topo.csv
+      - name: Tuiles d'étiquettes
+        run: python tools/build_hydro.py topo.csv data/hydro
+      - name: Publication
+        run: |
+          rm -f topo.csv
+          du -sh data/hydro
+          git config user.name "github-actions[bot]"
+          git config user.email "41898315+github-actions[bot]@users.noreply.github.com"
+          git add data/hydro
+          git commit -q -m "Noms des lacs et rivières (toponymes officiels)" || { echo "Aucun changement"; exit 0; }
+          git pull --rebase -q
+          git push
