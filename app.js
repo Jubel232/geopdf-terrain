@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.5.2';
+const APP_VERSION = '4.6';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -578,20 +578,20 @@ const QC_WMTS = 'https://servicesmatriciels.mern.gouv.qc.ca/erdas-iws/ogc/wmts';
 const SOURCES = {
   osm: { short: 'OSM', zc: '#6d4c41', name: 'OpenStreetMap', group: 'Rues et sentiers', kind: 'base', zmin: 0, zmax: 19, dl: false,
     attr: '© contributeurs OpenStreetMap', urls: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'] },
-  esri: { short: 'Satellite', zc: '#5e35b1', name: 'Satellite (Esri World Imagery)', group: 'Satellite', kind: 'base', zmin: 0, zmax: 19, dl: false,
+  esri: { short: 'Satellite', zc: '#5e35b1', name: 'Carte satellite standard', desc: 'Imagerie mondiale Esri World Imagery · en ligne (vues gardées en cache)', group: 'Satellite', kind: 'base', zmin: 0, zmax: 19, dl: false,
     attr: 'Imagerie © Esri, Maxar, Earthstar Geographics', urls: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] },
-  orthoqc: { short: 'Ortho QC', zc: '#00897b', name: 'Orthophotos du Québec', group: 'Satellite', kind: 'base', zmin: 5, zmax: 19, dl: true,
+  orthoqc: { short: 'Satellite HR', zc: '#00897b', name: 'Carte satellite haute résolution', desc: 'Orthophotos du Québec, très détaillées · téléchargeable hors ligne', group: 'Satellite', kind: 'base', zmin: 5, zmax: 19, dl: true,
     attr: '© Gouvernement du Québec (CC BY 4.0)', urls: [QC_WMTS + '/Imagerie_Continue/Imagerie_GQ/default/GoogleMapsCompatibleExt2:epsg:3857/{z}/{y}/{x}.jpg'] },
   bdtq: { short: 'Topo QC', zc: '#e65100', name: 'Topo Québec 1:20 000 (BDTQ)', group: 'Topographique', kind: 'base', zmin: 5, zmax: 17, dl: true,
     attr: '© Gouvernement du Québec (CC BY 4.0)', urls: [QC_WMTS + '/Cartes_Images/BDTQ-20K/default/GoogleMapsCompatibleExt2:epsg:3857/{z}/{y}/{x}.jpg'] },
   otm: { short: 'OpenTopoMap', zc: '#795548', name: 'OpenTopoMap', group: 'Topographique', kind: 'base', zmin: 0, zmax: 17, dl: false,
     attr: '© OpenStreetMap, SRTM · style © OpenTopoMap (CC BY-SA)', urls: ['https://tile.opentopomap.org/{z}/{x}/{y}.png'] },
-  cbct: { short: 'Canada', zc: '#1565c0', name: 'Carte de base du Canada (RNCan)', group: 'Topographique', kind: 'base', zmin: 2, zmax: 17, dl: true,
+  cbct: { short: 'Canada', zc: '#1565c0', name: 'Carte topo du Canada (RNCan)', group: 'Topographique', kind: 'base', zmin: 2, zmax: 17, dl: true,
     attr: '© Ressources naturelles Canada (Licence du gouvernement ouvert)',
     urls: ['https://geoappext.nrcan.gc.ca/arcgis/rest/services/BaseMaps/CBMT_CBCT_GEOM_3857/MapServer/tile/{z}/{y}/{x}',
            'https://geoappext.nrcan.gc.ca/arcgis/rest/services/BaseMaps/CBCT_TXT_3857/MapServer/tile/{z}/{y}/{x}'] },
-  vplan: { short: 'Plan', zc: '#2e7d32', name: 'Plan topo (vectoriel)', group: 'Topographique', kind: 'base', zmin: 0, zmax: 20, dlMax: 14, cmMax: 18, dl: true, mvt: true,
-    desc: 'Plan topo net à tout zoom : chemins, sentiers, courbes de niveau et relief · hors ligne par zones d\'environ 80 × 80 km',
+  vplan: { short: 'Carte de base', zc: '#2e7d32', name: 'Carte de base', group: 'Topographique', kind: 'base', zmin: 0, zmax: 20, dlMax: 14, cmMax: 18, dl: true, mvt: true,
+    desc: 'Nette à tout zoom : chemins, sentiers, courbes de niveau et relief · hors ligne par zones d\'environ 80 × 80 km',
     attr: 'Plan © OpenFreeMap, OpenMapTiles · données © contributeurs OpenStreetMap · relief Terrain Tiles · chemins forestiers AQréseau+ © Gouvernement du Québec (CC BY 4.0)', urls: ['https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf'] },
   aqrf: { short: 'Chemins', name: 'Chemins forestiers (AQréseau+)', kind: 'aux', hidden: true, zmin: 12, zmax: 12, dl: false, vector: true, urls: [''], vurl: (z, x, y) => aqfUrl(z, x, y) },
   vdem: { short: 'Relief', name: 'Relief ombré (Terrain Tiles)', kind: 'aux', hidden: true, zmin: 3, zmax: 12, dl: false, urls: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'] },
@@ -765,7 +765,7 @@ async function renderList() {
       try { const g = buildGeo(m.geo); const p = g.wgsToPage(lastFix.lon, lastFix.lat); if (g.neat.length >= 3 && pointInPoly(p, g.neat)) here = '<span class="badge here">Vous êtes ici</span>'; } catch {}
     }
     el.innerHTML = `<img alt="" src="${m.thumb || ''}"><div class="meta"><div class="name"></div>
-      <div class="sub">${(m.size / 1048576).toFixed(1).replace('.', ',')} Mo · ${new Date(m.added).toLocaleDateString('fr-CA')}${m.vec ? ' · carte vectorielle (Plan topo)' : m.kind === 'tiles' ? ` · carte perso, zoom ${m.zmin}–${m.zmax}` : ''}</div>
+      <div class="sub">${(m.size / 1048576).toFixed(1).replace('.', ',')} Mo · ${new Date(m.added).toLocaleDateString('fr-CA')}${m.vec ? ' · carte vectorielle (carte de base)' : m.kind === 'tiles' ? ` · carte perso, zoom ${m.zmin}–${m.zmax}` : ''}</div>
       ${m.geo ? `<span class="badge ok">Géoréférencée</span>` : '<span class="badge no">Non géoréférencée</span>'}${here}</div>
       <button class="ib ren" aria-label="Renommer">${icon('edit')}</button><button class="ib shr" aria-label="Partager">${icon('share')}</button><button class="ib del" aria-label="Supprimer">${icon('trash')}</button>`;
     el.querySelector('.name').textContent = m.name;
@@ -3157,6 +3157,32 @@ function parseVector(text, fname) {
 }
 
 // ---- Fonds de carte et hors ligne
+const BASE_MAIN = ['vplan', 'esri', 'orthoqc'];
+const BASE_TAG = { vplan: 'Chemins, relief, courbes', esri: 'Imagerie mondiale', orthoqc: 'Orthophotos du Québec' };
+const thumbMem = new Map(); let thumbRun = 0;
+function thumbSpot() { // centre de la vue (ou dernier endroit connu) et zoom de l'aperçu
+  let ll = null; try { if (frame?.baseToWgs) { const c = centerPt(); ll = s2w(c[0], c[1]); } } catch {}
+  if (!ll || !isFinite(ll[0]) || !isFinite(ll[1])) ll = lastFix ? [lastFix.lon, lastFix.lat] : [-73.8, 46.75];
+  return ll;
+}
+async function baseThumbs(list) {
+  const run = ++thumbRun, [lon, lat] = thumbSpot();
+  for (const { id, b } of list) {
+    if (run !== thumbRun || !b.isConnected) return;
+    const S = SOURCES[id], z = Math.max(S.zmin, Math.min(13, S.zmax)), p = mercPx(lon, lat, z), tx = Math.floor(p[0] / 256), ty = Math.floor(p[1] / 256);
+    const k = `${id}/${z}/${tx}/${ty}`; let img = thumbMem.get(k);
+    if (img === undefined) {
+      try { const r = await composeTile([id], z, tx, ty, null, false, new Map()); img = r.got ? r.canvas : null; } catch { img = null; }
+      if (img) { thumbMem.set(k, img); if (thumbMem.size > 24) thumbMem.delete(thumbMem.keys().next().value); }
+    }
+    if (!img || !b.isConnected) continue;
+    const cv = b.querySelector('canvas'), W = cv.clientWidth || 150, H = cv.clientHeight || 96, d = Math.min(2, devicePixelRatio || 1);
+    cv.width = Math.round(W * d); cv.height = Math.round(H * d);
+    const sc = img.width / 256, cw = W * 1.15 * sc, ch = H * 1.15 * sc; // ~1,15 px source par px affiché (aperçu un peu plus large que le zoom courant)
+    const cx = Math.max(cw / 2, Math.min(img.width - cw / 2, (p[0] - tx * 256) * sc)), cy = Math.max(ch / 2, Math.min(img.height - ch / 2, (p[1] - ty * 256) * sc));
+    cv.getContext('2d').drawImage(img, cx - cw / 2, cy - ch / 2, cw, ch, 0, 0, cv.width, cv.height); b.querySelector('.bthumb').classList.add('ok');
+  }
+}
 async function fillBases() {
   const el = $('tab-bases'); el.innerHTML = '';
   const isBase = frame?.type === 'base';
@@ -3175,20 +3201,33 @@ async function fillBases() {
       el.appendChild(sl);
     }
   }
-  const groups = {};
-  for (const [id, S] of Object.entries(SOURCES)) if (S.kind === 'base' && !S.local) (groups[S.group] = groups[S.group] || []).push([id, S]);
   const mk = (type, name, checked, label, sub, onchange, disabled) => {
     const o = document.createElement('label'); o.className = 'opt';
     o.innerHTML = `<input type="${type}" name="${name}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}><div class="d"><span></span><small></small></div>`;
     o.querySelector('span').textContent = label; o.querySelector('small').textContent = sub;
     o.querySelector('input').onchange = onchange; el.appendChild(o);
   };
-  for (const [g, list] of Object.entries(groups)) {
-    const t = document.createElement('div'); t.className = 'hint'; t.style.margin = '10px 0 2px'; t.textContent = g; el.appendChild(t);
-    for (const [id, S] of list) mk('radio', 'base', settings.base === id, S.name, S.desc || (S.dl ? 'Téléchargeable hors ligne' : 'En ligne seulement (tuiles consultées gardées en cache)') + (S.noCors ? ' · téléchargement bloqué par le serveur' : ''),
-      () => { settings.base = id; saveSettings(); applyView(); }, (!isBase && !settings.underPdf) || !!frame?.baseOverride);
-  }
-  mk('radio', 'base', !settings.base, 'Aucun fond', '', () => { settings.base = null; saveSettings(); applyView(); }, !isBase && !settings.underPdf);
+  // Fonds : les trois principaux en grandes vignettes (aperçu réel de l'endroit affiché), les autres repliés sous « Autres fonds »
+  const off = (!isBase && !settings.underPdf) || !!frame?.baseOverride;
+  const others = Object.entries(SOURCES).filter(([id, S]) => S.kind === 'base' && !S.local && !BASE_MAIN.includes(id)).map(([id]) => id);
+  const cards = [];
+  const card = (id, big) => {
+    const S = SOURCES[id], b = document.createElement('button'); b.type = 'button'; b.className = 'bcard' + (big ? '' : ' sm') + ((id ?? null) === (settings.base ?? null) ? ' on' : '');
+    b.disabled = off;
+    b.innerHTML = `<div class="bthumb" style="--tc:${S?.zc || '#9aa0a8'}"><canvas></canvas>${S ? '' : '<span class="bnone">∅</span>'}<i class="bchk">${icon('check')}</i></div><div class="bname"></div><div class="bsub"></div>`;
+    b.querySelector('.bname').textContent = S?.name || 'Aucun fond';
+    b.querySelector('.bsub').textContent = !S ? 'Seulement ta carte et tes calques' : big ? BASE_TAG[id] : (S.dl ? 'Hors ligne possible' : 'En ligne');
+    b.onclick = () => { settings.base = id; saveSettings(); applyView(); for (const c of cards) c.b.classList.toggle('on', c.id === id); const d = el.querySelector('.bdesc'); if (d) { d.textContent = SOURCES[id]?.desc || (SOURCES[id] ? (SOURCES[id].dl ? 'Téléchargeable hors ligne' : 'En ligne seulement (vues gardées en cache)') : ''); } };
+    cards.push({ id, b }); return b;
+  };
+  const grid = document.createElement('div'); grid.className = 'bgrid'; for (const id of BASE_MAIN) grid.appendChild(card(id, true)); el.appendChild(grid);
+  const info = document.createElement('p'); info.className = 'hint bdesc'; const cs = SOURCES[settings.base]; info.textContent = cs ? cs.desc || (cs.dl ? 'Téléchargeable hors ligne' : 'En ligne seulement (vues gardées en cache)') : ''; el.appendChild(info);
+  const more = document.createElement('details'); more.className = 'bmore'; more.open = !!settings.base && !BASE_MAIN.includes(settings.base) || !settings.base;
+  more.innerHTML = `<summary><span>Autres fonds</span><small>${others.length + 1} choix</small></summary>`;
+  const g2 = document.createElement('div'); g2.className = 'bgrid sm'; for (const id of others) g2.appendChild(card(id, false)); g2.appendChild(card(null, false));
+  more.appendChild(g2); el.appendChild(more);
+  baseThumbs(cards.filter(c => c.id && (BASE_MAIN.includes(c.id) || more.open)));
+  more.addEventListener('toggle', () => { if (more.open) baseThumbs(cards.filter(c => c.id && !BASE_MAIN.includes(c.id))); });
   h('Superpositions');
   for (const [id, S] of Object.entries(SOURCES)) if (S.kind === 'overlay')
     mk('checkbox', 'ov', settings.overlays.includes(id), S.name, ({
@@ -3311,7 +3350,7 @@ async function downloadDialog(opt = {}) {
     list = tilesFor(ids, B, levels, poly);
     const nv = list.filter(t => t[0] === 'vplan').length;
     if (nv > VP_DL_MAX) { // OpenFreeMap : 3000 tuiles au plus par téléchargement
-      await form({ title: 'Zone trop grande pour le Plan topo', html: `<p>Le Plan topo demande ${nv.toLocaleString('fr-CA')} tuiles pour cette zone ; le service gratuit qui le fournit permet ${VP_DL_MAX.toLocaleString('fr-CA')} tuiles par téléchargement (environ 80 × 80 km).</p><p>Fais plusieurs zones plus petites (une à la fois), ou décoche le Plan topo pour cette zone.</p>`, buttons: [{ label: 'Revenir', value: 'ok', cls: 'pri' }] });
+      await form({ title: 'Zone trop grande pour la carte de base', html: `<p>La carte de base demande ${nv.toLocaleString('fr-CA')} tuiles pour cette zone ; le service gratuit qui le fournit permet ${VP_DL_MAX.toLocaleString('fr-CA')} tuiles par téléchargement (environ 80 × 80 km).</p><p>Fais plusieurs zones plus petites (une à la fois), ou décoche la carte de base pour cette zone.</p>`, buttons: [{ label: 'Revenir', value: 'ok', cls: 'pri' }] });
       continue;
     }
     if (list.length > DL_MAX) {
@@ -3328,7 +3367,7 @@ async function downloadDialog(opt = {}) {
     }
     break;
   }
-  if (ids.includes('vplan')) { try { await vplanTJ(); } catch { return toast('Plan topo : service injoignable, réessaie plus tard', 5000); } }
+  if (ids.includes('vplan')) { try { await vplanTJ(); } catch { return toast('Carte de base : service injoignable, réessaie plus tard', 5000); } }
   if (vals.vec_hydro) hydroPrefetch(B).catch(() => {});
   if (vals.vec_bathy) bathyPrefetch(B).then(n => n && toast(`Courbes de profondeur gardées hors ligne (${n} tuiles)`)).catch(() => {});
   if (vals.vec_role) roleTilesFor([B.w, B.s, B.e, B.n]).then(rows => rows && toast(`Évaluations foncières gardées hors ligne : ${rows.length} unités`)).catch(() => {});
@@ -3693,19 +3732,19 @@ function cmVecInfo(v, body, B, poly) {
   if (!box) return; if (!vec) { box.innerHTML = ''; return; }
   const ovs = Object.keys(v).filter(k => k.startsWith('ov_') && v[k]).map(k => k.slice(3)), L = vecMapLists(B, poly, ovs), est = vecMapEst(L);
   box.innerHTML = L.v.length > VP_DL_MAX
-    ? `<b>Zone trop grande pour le Plan topo</b> : ${L.v.length.toLocaleString('fr-CA')} tuiles, le service en permet ${VP_DL_MAX.toLocaleString('fr-CA')} (environ 80 × 80 km). Trace un polygone plus petit.`
+    ? `<b>Zone trop grande pour la carte de base</b> : ${L.v.length.toLocaleString('fr-CA')} tuiles, le service en permet ${VP_DL_MAX.toLocaleString('fr-CA')} (environ 80 × 80 km). Trace un polygone plus petit.`
     : `<b>Carte vectorielle ≈ ${fmtMo(est)}</b> · nette à tout zoom, hors ligne${ovs.some(id => VEC_OV_LEVELS[id]) ? ' (superpositions comprises)' : ''}. Le détail ne se choisit qu'à l'export PDF.`;
 }
 // Carte perso vectorielle (Plan topo) : on garde les données (z3–14 sans z13) et le relief (z3–12) de la zone, redessinés à chaque zoom
 async function buildVectorMap({ name, B, poly, srcs, withFeats }) {
-  try { await vplanTJ(); } catch { return toast('Plan topo : service injoignable, réessaie plus tard', 5000); }
+  try { await vplanTJ(); } catch { return toast('Carte de base : service injoignable, réessaie plus tard', 5000); }
   const id = uid(), sid = 'cm_' + id, L = vecMapLists(B, poly, srcs), nv = L.v.length;
-  if (nv > VP_DL_MAX) return form({ title: 'Zone trop grande pour le Plan topo', html: `<p>Cette zone demande ${nv.toLocaleString('fr-CA')} tuiles ; le service gratuit qui fournit le Plan topo en permet ${VP_DL_MAX.toLocaleString('fr-CA')} par téléchargement (environ 80 × 80 km). Trace un polygone plus petit, ou fais plusieurs cartes.</p>`, buttons: [{ label: 'OK', value: 'ok', cls: 'pri' }] });
+  if (nv > VP_DL_MAX) return form({ title: 'Zone trop grande pour la carte de base', html: `<p>Cette zone demande ${nv.toLocaleString('fr-CA')} tuiles ; le service gratuit qui fournit la carte de base en permet ${VP_DL_MAX.toLocaleString('fr-CA')} par téléchargement (environ 80 × 80 km). Trace un polygone plus petit, ou fais plusieurs cartes.</p>`, buttons: [{ label: 'OK', value: 'ok', cls: 'pri' }] });
   const list = [];
   { const n = Math.max(L.v.length, L.d.length, L.o.length); for (let i = 0; i < n; i++) for (const a of [L.v, L.d, L.o]) if (i < a.length) list.push(a[i]); } // alterné : tous les serveurs travaillent
   if (srcs.includes('hydro')) hydroPrefetch(B).catch(() => {});
   if (srcs.includes('bathy')) bathyPrefetch(B).catch(() => {});
-  const pg = progress('Création de la carte', `${name} · Plan topo vectoriel`, 'map'); let done = 0, bytes = 0, fail = 0, idx = 0, vIn = 0;
+  const pg = progress('Création de la carte', `${name} · carte de base vectorielle`, 'map'); let done = 0, bytes = 0, fail = 0, idx = 0, vIn = 0;
   const work = async () => {
     while (idx < list.length && !pg.cancelled) {
       const item = list[idx++];
@@ -3771,7 +3810,7 @@ async function exportTileMapPdf(m) {
     const lat = (m.B.s + m.B.n) / 2, opts = [];
     for (let z = 18; z >= 12; z--) { const n = cmTiles(m.B, m.poly, z).length, res = 156543.034 * Math.cos(lat * D2R) / 2 ** z / 2;
       opts.push([String(z), `${(res < 1 ? res.toFixed(2) : res.toFixed(1)).replace('.', ',')} m/pixel · ${n.toLocaleString('fr-CA')} tuiles à dessiner`]); }
-    const r = await form({ title: 'Détail du PDF', html: '<p class="hint">Le Plan topo est redessiné pour le PDF à l\'échelle choisie. Plus de détail = PDF plus gros et plus long à produire.</p>',
+    const r = await form({ title: 'Détail du PDF', html: '<p class="hint">La carte de base est redessinée pour le PDF à l\'échelle choisie. Plus de détail = PDF plus gros et plus long à produire.</p>',
       fields: [{ id: 'z', label: 'Détail', type: 'select', options: opts, value: '16' }], buttons: [{ label: 'Continuer', value: 'ok', cls: 'pri' }] });
     if (!r) return; return exportTileMapPdf({ ...m, _z: +r.values.z, zmax: +r.values.z, zmin: 3 });
   }

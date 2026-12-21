@@ -287,3 +287,31 @@ input.sw:checked::after{transform:translateX(20px)}
 #modal:has(.expinfo) #mBtns{flex-direction:column}
 #modal:has(.expinfo) #mBtns button{flex:none;width:100%}
 .cmvec:not(:empty){margin:4px 0 10px;padding:9px 11px;border-radius:10px;background:var(--accbg);font-size:13px;line-height:1.4}
+
+/* Fonds de carte : vignettes */
+.bgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 2px}
+.bgrid.sm{grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.bcard{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:3px;cursor:pointer;min-width:0;-webkit-tap-highlight-color:transparent}
+.bcard:disabled{opacity:.4;cursor:default}
+.bthumb{position:relative;aspect-ratio:1.25;border-radius:14px;overflow:hidden;border:2px solid var(--line);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--tc) 22%,var(--surf2)),color-mix(in srgb,var(--tc) 45%,var(--surf2)));transition:border-color .15s,transform .15s}
+.bcard.sm .bthumb{border-radius:11px;aspect-ratio:1.45}
+.bthumb canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .35s}
+.bthumb.ok canvas{opacity:1}
+.bcard:active .bthumb{transform:scale(.96)}
+.bcard.on .bthumb{border-color:var(--acc);box-shadow:0 0 0 2px var(--accbg)}
+.bchk{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;background:var(--acc);color:#fff;display:none;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.bchk svg{width:15px;height:15px;stroke:#fff;stroke-width:3;fill:none}
+.bcard.on .bchk{display:flex}
+.bnone{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:26px;color:var(--mut)}
+.bname{font-size:13px;font-weight:600;line-height:1.2;margin-top:3px}
+.bcard.on .bname{color:var(--acc)}
+.bcard.sm .bname{font-size:12px;font-weight:500}
+.bsub{font-size:11px;color:var(--mut);line-height:1.2}
+.bdesc{margin:8px 0 2px}
+.bmore{margin-top:12px;border-top:1px solid var(--line)}
+.bmore summary{list-style:none;display:flex;align-items:center;gap:8px;padding:12px 2px 2px;cursor:pointer;font-weight:600;font-size:14px}
+.bmore summary::-webkit-details-marker{display:none}
+.bmore summary::after{content:'';width:8px;height:8px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);margin:-4px 4px 0 auto;transition:transform .2s}
+.bmore[open] summary::after{transform:rotate(-135deg);margin-top:4px}
+.bmore summary small{color:var(--mut);font-weight:400;font-size:12px}
