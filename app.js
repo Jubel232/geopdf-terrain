@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.4.1';
+const APP_VERSION = '4.4.2';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -487,18 +487,35 @@ const confirmBox = async (msg, yes = 'Supprimer') => !!(await form({ title: msg,
 const CAD_URL = 'https://geo.environnement.gouv.qc.ca/donnees/rest/services/Reference/Cadastre_allege/MapServer';
 const GEOD_URL = 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/RESEAU_GEODESIQUE_WMS/MapServer';
 const TRQ_URL = 'https://servicescarto.mffp.gouv.qc.ca/pes/rest/services/Territoire/TRQ_WMS/MapServer';
-const STF_URL = 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Forets/STF_WMS/MapServer';
-const TRQ_EXPORT = 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/TRQ_WMS/MapServer';
+const STF_URL = 'https://servicescarto.mrnf.gouv.qc.ca/pes/rest/services/Forets/STF_WMS/MapServer';
+const TRQ_EXPORT = 'https://servicescarto.mrnf.gouv.qc.ca/pes/rest/services/Territoire/TRQ_WMS/MapServer';
 // Territoire libre (approximation) : forêt publique provinciale (STF, domanialité adaptée par le MRNF) moins les territoires
 // structurés ou protégés du TRQ (zecs, réserves fauniques, pourvoiries à droits exclusifs, parcs, réserves écologiques, TEC, AFC…)
 const LIBRE_OUT = [0, 2, 3, 4, 5, 8, 10, 11, 12, 13, 14, 15, 16];
+const GOV_HOSTS = ['servicescarto.mrnf.gouv.qc.ca', 'servicescarto.mern.gouv.qc.ca', 'servicescarto.mffp.gouv.qc.ca'];
+let govHost = 0; // dernier hôte qui a répondu (les trois noms servent les mêmes services)
+async function govExport(path, params, signal) {
+  let err;
+  for (let k = 0; k < GOV_HOSTS.length; k++) {
+    const h = (govHost + k) % GOV_HOSTS.length;
+    try {
+      const r = await fetch(`https://${GOV_HOSTS[h]}/pes/rest/services/${path}/MapServer/export`, { method: 'POST', mode: 'cors', signal, body: new URLSearchParams(params) });
+      const ct = r.headers.get('content-type') || '';
+      if (r.ok && ct.startsWith('image/')) { govHost = h; return r.blob(); }
+      err = new Error(r.ok ? 'réponse du service : ' + (await r.text()).slice(0, 120) : 'HTTP ' + r.status);
+    } catch (e) { if (signal?.aborted) throw e; err = e; }
+  }
+  throw err || new Error('service injoignable');
+}
 async function comboTile(S, z, x, y, hd = false, signal) {
   const N = hd ? 512 : 256, R = 20037508.342789244, size = (2 * R) / 2 ** z, minx = -R + x * size, maxy = R - y * size;
-  const ex = (url, dyn) => fetch(`${url}/export`, { method: 'POST', mode: 'cors', signal, body: new URLSearchParams({ bbox: `${minx},${maxy - size},${minx + size},${maxy}`, bboxSR: '3857', imageSR: '3857', size: `${N},${N}`, format: 'png32', transparent: 'true', dpi: '96', dynamicLayers: JSON.stringify(dyn), f: 'image' }) });
+  const base = { bbox: `${minx},${maxy - size},${minx + size},${maxy}`, bboxSR: '3857', imageSR: '3857', size: `${N},${N}`, format: 'png32', transparent: 'true', dpi: '96', f: 'image' };
   const fill = (c) => ({ type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSSolid', color: c, outline: { type: 'esriSLS', style: 'esriSLSNull', color: [0, 0, 0, 0], width: 0 } } });
-  const [a, b] = await Promise.all([
-    ex(STF_URL, [{ id: 900, source: { type: 'mapLayer', mapLayerId: z >= 11 ? 57 : 58 }, drawingInfo: { renderer: fill([46, 160, 67, 255]), showLabels: false } }]),
-    ex(TRQ_EXPORT, LIBRE_OUT.map((id, i) => ({ id: 950 + i, source: { type: 'mapLayer', mapLayerId: id }, drawingInfo: { renderer: fill([0, 0, 0, 255]), showLabels: false } })))]);
+  // échelles forcées (0 = toujours dessinée) : 1/1 000 000 de loin, 1/20 000 de près
+  const [ab, bb] = await Promise.all([
+    govExport('Forets/STF_WMS', { ...base, dynamicLayers: JSON.stringify([{ id: 900, source: { type: 'mapLayer', mapLayerId: z >= 10 ? 57 : 58 }, minScale: 0, maxScale: 0, drawingInfo: { renderer: fill([46, 160, 67, 255]), showLabels: false } }]) }, signal),
+    govExport('Territoire/TRQ_WMS', { ...base, dynamicLayers: JSON.stringify(LIBRE_OUT.map((id, i) => ({ id: 950 + i, source: { type: 'mapLayer', mapLayerId: id }, minScale: 0, maxScale: 0, drawingInfo: { renderer: fill([0, 0, 0, 255]), showLabels: false } }))) }, signal).catch(() => null)]);
+  const a = { ok: true, blob: async () => ab }, b = { ok: !!bb, blob: async () => bb };
   if (!a.ok) throw new Error('STF ' + a.status);
   const A = await createImageBitmap(await a.blob()), Bm = b.ok ? await createImageBitmap(await b.blob()) : null;
   const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
@@ -688,7 +705,7 @@ async function loadTile({ e, k, id, i, z, x, y }) {
       const url = tileUrl(S, i, z, x, y);
       if (S.combo) { const ac = new AbortController(), to = setTimeout(() => ac.abort(), TILE_TIMEOUT);
         try { blob = await comboTile(S, z, x, y, false, ac.signal); if (settings.cache && blob.size) dbPut('tiles', { k, blob, t: Date.now() }).catch(() => {}); }
-        catch { e.st = 'err'; return; } finally { clearTimeout(to); } }
+        catch (er) { e.st = 'err'; if (!ac.signal.aborted && !S._warned) { S._warned = true; toast(`${S.name} : service du gouvernement injoignable (${er.message || er})`, 6000); } return; } finally { clearTimeout(to); } }
       else if (!S.noCors) {
         const ac = new AbortController(), to = setTimeout(() => ac.abort(), TILE_TIMEOUT);
         try {
