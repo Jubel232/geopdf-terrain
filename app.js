@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.1.2';
+const APP_VERSION = '4.1.3';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -1929,18 +1929,16 @@ async function cadlDrawOn(ctx, z, x, y, toPx) {
 // Le service ne renvoie pas les géométries ; il dessine les noms lui-même (une image pour toute la vue quand on est en ligne,
 // des tuiles pour le hors-ligne et les cartes perso).
 const GRHQ_URL = 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer';
-function hydroDyn(sat) {
-  const ts = (size) => ({ type: 'esriTS', color: sat ? [255, 255, 255, 255] : [13, 71, 161, 255], haloColor: sat ? [0, 22, 55, 235] : [255, 255, 255, 240], haloSize: 1.6,
-    font: { family: 'Arial', size, style: 'italic', weight: 'bold' } });
-  const nullFill = { type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSNull', outline: { type: 'esriSLS', style: 'esriSLSNull', color: [0, 0, 0, 0], width: 0 } } };
-  const nullLine = { type: 'simple', symbol: { type: 'esriSLS', style: 'esriSLSNull', color: [0, 0, 0, 0], width: 0 } };
+function hydroDyn(sat) { // JSON compact (l'URL des tuiles reste courte)
+  const ts = (size) => ({ type: 'esriTS', color: sat ? [255, 255, 255, 255] : [13, 71, 161, 255], haloColor: sat ? [0, 22, 55, 235] : [255, 255, 255, 240], haloSize: 1.6, font: { family: 'Arial', size, style: 'italic', weight: 'bold' } });
   return [
-    { id: 101, source: { type: 'mapLayer', mapLayerId: 1 }, definitionExpression: "TOPONYME IS NOT NULL AND TOPONYME <> ''",
-      drawingInfo: { renderer: nullFill, showLabels: true, labelingInfo: [{ labelExpression: '[TOPONYME]', labelPlacement: 'esriServerPolygonPlacementAlwaysHorizontal', useCodedValues: false, symbol: ts(10), minScale: 0, maxScale: 0 }] } },
-    { id: 100, source: { type: 'mapLayer', mapLayerId: 0 }, definitionExpression: "TOPONYME IS NOT NULL AND TOPONYME <> ''",
-      drawingInfo: { renderer: nullLine, showLabels: true, labelingInfo: [{ labelExpression: '[TOPONYME]', labelPlacement: 'esriServerLinePlacementCenterAlong', useCodedValues: false, symbol: ts(9), minScale: 200000, maxScale: 0 }] } },
+    { id: 101, source: { type: 'mapLayer', mapLayerId: 1 }, drawingInfo: { renderer: { type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSNull' } }, showLabels: true,
+      labelingInfo: [{ labelExpression: '[TOPONYME]', labelPlacement: 'esriServerPolygonPlacementAlwaysHorizontal', symbol: ts(10) }] } },
+    { id: 100, source: { type: 'mapLayer', mapLayerId: 0 }, drawingInfo: { renderer: { type: 'simple', symbol: { type: 'esriSLS', style: 'esriSLSNull' } }, showLabels: true,
+      labelingInfo: [{ labelExpression: '[TOPONYME]', labelPlacement: 'esriServerLinePlacementCenterAlong', symbol: ts(9), minScale: 200000 }] } },
   ];
 }
+let hydroStatus = '';
 const onImagery = () => ['esri', 'orthoqc'].includes(frame?.baseOverride ? '' : settings.base);
 const merc3857 = (lon, lat) => [6378137 * lon * D2R, 6378137 * Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * D2R / 2))];
 let hydroImg = null, hydroReq = null, hydroTimer = null, hydroFail = 0;
@@ -1961,16 +1959,19 @@ async function hydroFetch(B, sat) {
   const [x0, y0] = merc3857(R.w, R.s), [x1, y1] = merc3857(R.e, R.n);
   let iw = Math.round(W * (1 + 2 * m) * dpr), ih = Math.round(iw * (y1 - y0) / (x1 - x0));
   const k = Math.min(1, 4000 / iw, 4000 / ih); iw = Math.max(1, Math.round(iw * k)); ih = Math.max(1, Math.round(ih * k));
-  const url = `${GRHQ_URL}/export?bbox=${x0},${y0},${x1},${y1}&bboxSR=3857&imageSR=3857&size=${iw},${ih}&format=png32&transparent=true&dpi=${Math.round(96 * dpr * k)}&dynamicLayers=${encodeURIComponent(JSON.stringify(hydroDyn(sat)))}&f=image`;
+  // POST : pas de limite de longueur d'URL côté serveur (requête simple, sans pré-vérification CORS)
+  const body = new URLSearchParams({ bbox: `${x0},${y0},${x1},${y1}`, bboxSR: '3857', imageSR: '3857', size: `${iw},${ih}`, format: 'png32', transparent: 'true', dpi: String(Math.round(96 * dpr * k)), dynamicLayers: JSON.stringify(hydroDyn(sat)), f: 'image' });
   const id = (hydroReq = {});
   try {
-    const r = await fetch(url, { mode: 'cors' }); if (!r.ok) throw new Error('HTTP ' + r.status);
-    const blob = await r.blob(); if (!/image/.test(blob.type)) throw new Error('réponse inattendue');
+    const r = await fetch(`${GRHQ_URL}/export`, { method: 'POST', body, mode: 'cors' }); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob();
+    if (!/image/.test(blob.type)) { let m = ''; try { m = JSON.parse(await blob.text()).error?.message || ''; } catch {} throw new Error('réponse inattendue' + (m ? ' : ' + m : '')); }
     const bm = await createImageBitmap(blob);
     if (hydroReq !== id) return;
     hydroImg?.bm.close?.(); hydroImg = { bm, B: R, sat, vw: 1 / (1 + 2 * m) }; hydroFail = 0;
+    hydroStatus = `OK à ${new Date().toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' })} (${iw}×${ih}, ${Math.round(blob.size / 1024)} ko)`;
     drawTiles();
-  } catch (e) { hydroFail++; console.warn('noms des plans d\'eau', e); if (hydroFail === 3) toast('Noms des lacs et rivières : service injoignable pour le moment', 4000); setTimeout(() => { hydroFail = Math.min(hydroFail, 2); }, 30000); }
+  } catch (e) { hydroFail++; hydroStatus = 'Erreur : ' + (e.message || e); console.warn('noms des plans d\'eau', e); if (hydroFail === 3) toast('Noms des lacs et rivières : service injoignable pour le moment', 4000); setTimeout(() => { hydroFail = Math.min(hydroFail, 2); }, 30000); }
 }
 // Dessin de l'image de la vue sur le canevas des tuiles (suit la carte pendant les déplacements)
 function drawHydroView(ctx, dpr) {
@@ -2348,7 +2349,7 @@ async function fillBases() {
       cadastre: 'Interrogeable · visible à partir d\'environ 1:30 000 · titre indicatif seulement',
       trq: 'Interrogeable · limites des zecs, réserves fauniques et parcs (Sépaq)',
       geod: 'Interrogeable · visible à partir d\'environ 1:250 000',
-      hydro: 'Étiquettes seulement · idéal sur l\'imagerie satellite · visible à partir d\'environ 1:300 000',
+      hydro: 'Étiquettes seulement · idéal sur l\'imagerie satellite · visible à partir d\'environ 1:300 000' + (hydroStatus ? ' · ' + hydroStatus : ''),
       moto: 'Interrogeable · réseau fédéré FCMQ et Route Blanche (Trans-Québec, régional, local) · droit d\'accès requis',
       quad: 'Interrogeable · réseau fédéré FQCQ (Trans-Québec, régional, local) · droit d\'accès requis',
       bathy: 'Isobathes et fosses de plus de 3 000 lacs (GBLQ) · visible à partir d\'environ 1:150 000 · non destinées à la navigation',
@@ -2559,7 +2560,19 @@ $('setLabels').onchange = (e) => { settings.labels = e.target.checked; saveSetti
 $('setCache').onchange = (e) => { settings.cache = e.target.checked; saveSettings(); };
 
 // ============================================================ Démarrage
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(e => console.warn('SW', e));
+if ('serviceWorker' in navigator) {
+  // Mise à jour : la nouvelle version s'applique tout de suite (rechargement automatique), sauf pendant une trace ou un tracé
+  let hadCtrl = !!navigator.serviceWorker.controller, reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadCtrl) { hadCtrl = true; return; }
+    if (reloading) return;
+    if (recording || edit) { toast('Mise à jour prête : elle s\'appliquera au prochain lancement', 4000); return; }
+    reloading = true; location.reload();
+  });
+  navigator.serviceWorker.register('./sw.js').then(reg => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(e => console.warn('SW', e));
+}
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 loadData().then(renderList);
 navigator.geolocation?.getCurrentPosition?.((p) => { lastFix = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }; renderList(); }, () => {}, { maximumAge: 600000, timeout: 20000 });
