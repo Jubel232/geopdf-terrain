@@ -1,4 +1,6 @@
 name: Diagnostic services
+permissions:
+  contents: write
 on:
   push:
     paths: ['.github/workflows/diag.yml']
@@ -15,7 +17,6 @@ jobs:
             cat out/h.txt; file out/lbl.png; head -c 300 out/lbl.png | strings | head -5
           done
           curl -s "https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer?f=json" | python3 -c "import json,sys;j=json.load(sys.stdin);print('dyn',j.get('supportsDynamicLayers'),[ (l['id'],l['name']) for l in j['layers']])"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: diag
-          path: out
+      - name: Publication du résultat (branche diag)
+        run: |
+          cd out && git init -q && git checkout -q -b diag && git add lbl.png h.txt && git -c user.name=bot -c user.email=bot@x commit -q -m diag && git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" diag
