@@ -7,20 +7,17 @@ jobs:
   diag:
     runs-on: ubuntu-latest
     steps:
-      - name: En-têtes CORS et temps de réponse
+      - name: Variantes de requête GRHQ
         run: |
-          ENV='%7B%22xmin%22%3A-73.9453%2C%22ymin%22%3A46.6667%2C%22xmax%22%3A-73.9233%2C%22ymax%22%3A46.6818%2C%22spatialReference%22%3A%7B%22wkid%22%3A4326%7D%7D'
-          for H in servicescarto.mern.gouv.qc.ca servicescarto.mrnf.gouv.qc.ca; do
-            for L in 1 0; do
-              if [ $L = 1 ]; then W='TOPONYME%20IS%20NOT%20NULL%20AND%20SUP_HA%20%3E%3D%201'; else W='TOPONYME%20IS%20NOT%20NULL%20AND%20O_STRAHLER%20%3E%3D%202'; fi
-              U="https://$H/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer/$L/query?where=$W&geometry=$ENV&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=TOPONYME,OBJECTID&returnGeometry=true&outSR=4326&maxAllowableOffset=0.0000858&geometryPrecision=5&resultRecordCount=1000&f=json"
-              echo "=== $H couche $L"
-              curl -s -D - -o /tmp/r.json -H "Origin: https://jubel232.github.io" -w 'HTTP %{http_code} taille %{size_download} temps %{time_total}s\n' "$U" | grep -iE '^(HTTP|access-control|content-type|location)'
-              head -c 400 /tmp/r.json; echo
-              python3 -c "import json;j=json.load(open('/tmp/r.json'));print('features',len(j.get('features',[])),[f['attributes'].get('TOPONYME') for f in j.get('features',[])][:10],'vertices',sum(len(r) for f in j.get('features',[]) for r in (f.get('geometry',{}).get('rings') or f.get('geometry',{}).get('paths') or [])))" || true
-              curl -s -o /dev/null -w 'JSONP HTTP %{http_code} type %{content_type}\n' "$U&callback=cb1"
-            done
-          done
-          for U in "https://servicescarto.mffp.gouv.qc.ca/pes/rest/services/Territoire/TRQ_WMS/MapServer?f=json" "https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/RESEAU_GEODESIQUE_WMS/MapServer?f=json" "https://servicescarto.mrnf.gouv.qc.ca/pes/rest/services/Territoire/AQreseauPlus_WMS/MapServer?f=json"; do
-            echo "=== $U"; curl -s -D - -o /dev/null -H "Origin: https://jubel232.github.io" "$U" | grep -iE '^(HTTP|access-control|location)'
-          done
+          B="https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer/1/query?where=TOPONYME%20IS%20NOT%20NULL&geometry=-73.93,46.67,-73.91,46.69&geometryType=esriGeometryEnvelope&inSR=4326&outFields=TOPONYME,OBJECTID&returnGeometry=true"
+          t() { echo "=== $1"; curl -s -o /tmp/r.json -w 'HTTP %{http_code} %{size_download} o %{time_total}s\n' "$B$1"; python3 -c "import json;j=json.load(open('/tmp/r.json'));print('err',j.get('error'),'gt',j.get('geometryType'),'features',len(j.get('features',[])),[(f['attributes'].get('TOPONYME'),sum(len(r) for r in (f.get('geometry') or {}).get('rings',[]))) for f in j.get('features',[])][:5])"; }
+          t "&f=json"
+          t "&outSR=4326&f=json"
+          t "&outSR=4326&maxAllowableOffset=0.0000858&f=json"
+          t "&outSR=4326&geometryPrecision=5&f=json"
+          t "&outSR=4326&maxAllowableOffset=0.0000858&geometryPrecision=5&resultRecordCount=1000&f=json"
+          t "&outSR=4326&maxAllowableOffset=0.0000858&geometryPrecision=5&f=json"
+          t "&outSR=4326&maxAllowableOffset=0.0000858&resultRecordCount=1000&f=json"
+          t "&outSR=4326&resultRecordCount=1000&f=json"
+          t "&outSR=4326&returnCentroid=true&f=json"
+          echo; curl -s "https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer/1?f=json" | python3 -c "import json,sys;j=json.load(sys.stdin);print({k:j.get(k) for k in ['currentVersion','capabilities','supportsPagination','advancedQueryCapabilities','maxRecordCount','standardMaxRecordCount','tileMaxRecordCount','maxRecordCountFactor','supportsCoordinatesQuantization','hasGeometryProperties','supportsReturningQueryExtent']})"
