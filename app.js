@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.6';
+const APP_VERSION = '4.7';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -62,7 +62,7 @@ const dbCount = (st) => tx(st, 'readonly', s => s.count());
 const dbClear = (st) => tx(st, 'readwrite', s => s.clear());
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
-const settings = Object.assign({ fmt: 'dd', decl: 0, rot: true, labels: true, cache: true, base: 'vplan', overlays: [], activeLayer: null, underPdf: false, pdfOpacity: 1, panelMin: true, showZones: true, theme: 'light', compass: true, trackBtn: false, cadWarn: true, keepAwake: true, styleDef: {} },
+const settings = Object.assign({ fmt: 'dd', decl: 0, rot: true, labels: true, cache: true, base: 'vplan', vpTheme: 'auto', overlays: [], activeLayer: null, underPdf: false, pdfOpacity: 1, panelMin: true, showZones: true, theme: 'light', compass: true, trackBtn: false, cadWarn: true, keepAwake: true, styleDef: {} },
   JSON.parse(localStorage.getItem('gpt-settings') || '{}'));
 const saveSettings = () => localStorage.setItem('gpt-settings', JSON.stringify(settings));
 const darkMQ = matchMedia('(prefers-color-scheme: dark)');
@@ -70,6 +70,7 @@ function applyTheme() {
   const dark = settings.theme === 'dark' || (settings.theme === 'auto' && darkMQ.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#1c1f24' : '#ffffff');
+  try { requestDraw(); } catch {} // la carte de base en mode Auto suit le thème
 }
 darkMQ.addEventListener?.('change', applyTheme); applyTheme();
 
@@ -1161,6 +1162,7 @@ function idealZoom() {
   return Math.log2((156543.034 * Math.cos(a[1] * D2R)) / mpp) + (DPR() >= 2 ? 0.6 : 0.2);
 }
 function drawTiles() {
+  vpThemeSync(); // apparence de la carte de base (claire / sombre)
   const dpr = DPR(), under = $('underCanvas'), over = $('tileCanvas');
   for (const c of [under, over]) { const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height); }
   if (!geoOK()) { $('attrib').textContent = ''; return; }
@@ -2153,7 +2155,7 @@ async function cadlDrawOn(ctx, z, x, y, toPx) {
 // Données statiques du dépôt (data/hydro) : rapides, discrètes, utilisables hors ligne et dans les cartes perso.
 const HY_G = 0.1;
 let hyMeta = undefined, hyMetaP = null, hyLow = null, hyLowP = null; const hyMem = new Map();
-const onImagery = () => ['esri', 'orthoqc'].includes(frame?.baseOverride || settings.base);
+const onImagery = () => ['esri', 'orthoqc'].includes(frame?.baseOverride || settings.base) || ((frame?.baseOverride || settings.base) === 'vplan' && vpDarkState); // fond foncé : textes clairs
 function hyLoadMeta() {
   if (hyMetaP) return hyMetaP;
   hyMetaP = fetch('./data/hydro/meta.json').then(r => (r.ok ? r.json() : null)).then(m => { hyMeta = m ? new Set(m.tiles) : null; requestDraw(); return hyMeta; })
@@ -2541,6 +2543,53 @@ const VPC = {
   resid: '#ece6df', comm: '#eedfe0', indus: '#e6e0ea', cemetery: '#d7e4d0', quarry: '#e2dcd6', water: '#a9cfec', waterLine: '#89bbe2', shore: '#93c0e4',
   building: '#dcd3c9', buildingLine: '#cbbfb2', park: '#5f9d55',
 };
+// ---- Apparence sombre : chaque couleur du plan est convertie au moment où elle est donnée au canevas (table pour les
+// couleurs clés, inversion douce de la luminosité pour le reste), l'alpha est gardé. Auto = selon le thème de l'app.
+let vpDark = false, vpDarkState = false, vpForceLight = false;
+const vpDarkNow = () => { const m = settings.vpTheme || 'auto'; return m === 'dark' || (m === 'auto' && document.documentElement.dataset.theme === 'dark'); };
+const VPD = { // r,g,b clair → r,g,b sombre
+  '244,242,236': [30, 34, 38], '207,226,191': [31, 43, 34], '195,218,177': [34, 47, 32], '222,235,207': [35, 43, 35], '213,231,223': [31, 43, 43], '239,236,218': [38, 39, 34],
+  '229,224,216': [42, 42, 42], '242,233,207': [44, 42, 34], '243,247,250': [43, 49, 54], '236,230,223': [42, 42, 45], '238,223,224': [46, 42, 44], '230,224,234': [42, 41, 48],
+  '215,228,208': [36, 48, 42], '226,220,214': [44, 42, 40], '169,207,236': [27, 58, 85], '137,187,226': [45, 95, 134], '147,192,228': [42, 85, 120],
+  '220,211,201': [51, 53, 58], '203,191,178': [65, 68, 74], '95,157,85': [111, 174, 100],
+  '245,166,94': [184, 118, 61], '201,119,58': [90, 58, 31], '248,191,108': [177, 138, 74], '200,146,74': [85, 64, 31], '252,213,128': [163, 140, 85], '201,163,82': [77, 66, 39],
+  '255,242,168': [143, 138, 96], '199,180,117': [69, 65, 43], '255,255,255': [104, 109, 117], '196,186,174': [48, 52, 58], '205,196,184': [47, 51, 56], '212,204,194': [47, 51, 56], '163,151,138': [20, 23, 26],
+  '122,82,40': [196, 154, 108], '255,253,245': [24, 27, 31], '162,134,90': [74, 61, 42], '255,246,226': [143, 129, 105],
+  '150,104,58': [168, 132, 96], '160,118,74': [150, 118, 86], '138,100,64': [184, 148, 108],
+  '47,111,168': [127, 178, 224], '42,103,159': [134, 184, 230],
+};
+const VPD_HALO = { '255,255,255': [22, 25, 29] }; // halos blancs des textes → halos sombres (et non gris comme les routes)
+const vpDC = new Map();
+function vc(c) {
+  if (!vpDark || typeof c !== 'string') return c; let o = vpDC.get(c); if (o) return o;
+  let r, g, b, a = 1, m;
+  if ((m = /^#([0-9a-f]{6})$/i.exec(c))) { const n = parseInt(m[1], 16); r = n >> 16; g = (n >> 8) & 255; b = n & 255; }
+  else if ((m = /^#([0-9a-f]{3})$/i.exec(c))) { r = parseInt(m[1][0] + m[1][0], 16); g = parseInt(m[1][1] + m[1][1], 16); b = parseInt(m[1][2] + m[1][2], 16); }
+  else if ((m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/.exec(c))) { r = +m[1]; g = +m[2]; b = +m[3]; a = m[4] != null ? +m[4] : 1; }
+  else { vpDC.set(c, c); return c; }
+  const key = `${r},${g},${b}`, halo = a < 1 && VPD_HALO[key];
+  let t = halo || VPD[key];
+  if (!t) { // inversion douce : clair ↔ sombre, teinte gardée, saturation un peu réduite
+    const R = r / 255, G = g / 255, B = b / 255, mx = Math.max(R, G, B), mn = Math.min(R, G, B), l = (mx + mn) / 2, d = mx - mn;
+    let h = 0, sa = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+    if (d) h = mx === R ? ((G - B) / d) % 6 : mx === G ? (B - R) / d + 2 : (R - G) / d + 4;
+    const L2 = 0.1 + 0.8 * (1 - l); sa *= 0.85; const C = (1 - Math.abs(2 * L2 - 1)) * sa, X = C * (1 - Math.abs((h % 2) - 1)), M = L2 - C / 2;
+    const [r1, g1, b1] = h < 1 ? [C, X, 0] : h < 2 ? [X, C, 0] : h < 3 ? [0, C, X] : h < 4 ? [0, X, C] : h < 5 ? [X, 0, C] : [C, 0, X];
+    t = [Math.round((r1 + M) * 255), Math.round((g1 + M) * 255), Math.round((b1 + M) * 255)];
+  }
+  o = `rgba(${t[0]},${t[1]},${t[2]},${a})`; if (vpDC.size > 600) vpDC.clear(); vpDC.set(c, o); return o;
+}
+const VP_FS = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'fillStyle'), VP_SS = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'strokeStyle');
+function vpThemeCtx(ctx) { // le temps d'un dessin : couleurs données au canevas converties (rien à faire en clair)
+  if (!vpDark || !VP_FS?.set || !(ctx instanceof CanvasRenderingContext2D) || Object.prototype.hasOwnProperty.call(ctx, 'fillStyle')) return () => {};
+  const def = (D) => ({ configurable: true, get() { return D.get.call(this); }, set(v) { D.set.call(this, vc(v)); } });
+  Object.defineProperty(ctx, 'fillStyle', def(VP_FS)); Object.defineProperty(ctx, 'strokeStyle', def(VP_SS));
+  return () => { delete ctx.fillStyle; delete ctx.strokeStyle; };
+}
+function vpThemeSync() { // changement d'apparence : les tuiles déjà rendues sont refaites
+  const d = vpDarkNow(); if (d === vpDarkState) return; vpDarkState = d;
+  for (const [k, e] of vpKeys) { if (tcache.get(k) === e) tcache.delete(k); if (e.img) e.img.width = 0; } vpKeys.length = 0;
+}
 const VPR = { // classe : [zoom mini, largeur à z14, remplissage, contour]
   motorway: [5, 5.2, '#f5a65e', '#c9773a'], trunk: [5, 4.6, '#f8bf6c', '#c8924a'], primary: [7, 4.2, '#fcd580', '#c9a352'], secondary: [8, 3.7, '#fff2a8', '#c7b475'],
   tertiary: [10, 3.2, '#ffffff', '#c4baae'], minor: [12, 2.7, '#ffffff', '#cdc4b8'], service: [14, 1.8, '#ffffff', '#d4ccc2'], raceway: [14, 2, '#ffffff', '#cdc4b8'], busway: [13, 2.4, '#ffffff', '#cdc4b8'],
@@ -2716,25 +2765,26 @@ const VP_RS = 512;
 async function vplanRaster(z, x, y) {
   const zd = Math.min(z, VP_MAXD), d0 = z - zd, r = await vpFind(zd, x >> d0, y >> d0); if (!r) return null;
   const c = document.createElement('canvas'); c.width = c.height = VP_RS; const ctx = c.getContext('2d');
-  const { pending } = await vplanDraw(ctx, r, z, x, y, VP_RS, VP_RS / 256, false); // le plan d'abord ; relief et courbes dès qu'ils sont prêts
+  const { pending } = await vplanDraw(ctx, r, z, x, y, VP_RS, VP_RS / 256, false, vpDarkState); // le plan d'abord ; relief et courbes dès qu'ils sont prêts
   return { c, pending };
 }
 // Dessine la tuile (z,x,y) dans un carré de taille R px à partir des données r ; q = px par px écran.
 // wait = false : n'attend pas le relief (renvoie une promesse qui se résout quand il est prêt)
-async function vplanDraw(ctx, r, z, x, y, R, q, wait = true) {
+async function vplanDraw(ctx, r, z, x, y, R, q, wait = true, dark = false) {
   const dt = z - r.z, k = 2 ** dt, s = (R * k) / r.t.ext;
   const tx = -(x - (r.x << dt)) * R, ty = -(y - (r.y << dt)) * R, A = [s, tx, ty];
-  const P = vpPaint(ctx, r.t.L, A, z, q, R, R);
+  vpDark = dark; let un = vpThemeCtx(ctx); const P = vpPaint(ctx, r.t.L, A, z, q, R, R); un();
   // relief : tuile MNE la plus proche (≤ z12), agrandie en douceur
   const dz = Math.max(3, Math.min(z, VP_DEM_MAX)), dd = z - dz, hx = x >> dd, hy = y >> dd, iv = vpInterval(z);
   let sh = vpDemDone.get(`${dz}/${hx}/${hy}`), C = iv ? vpIsoDone.get(`${dz}/${hx}/${hy}/${iv}`) : null, pending = null;
   if (wait) { sh = await vpShade(dz, hx, hy); if (sh && iv) C = await vpContours(dz, hx, hy, iv); }
   else if (!sh || (iv && !C)) pending = (async () => { const s2 = await vpShade(dz, hx, hy); if (s2 && iv) await vpContours(dz, hx, hy, iv); return !!s2; })();
+  vpDark = dark; un = vpThemeCtx(ctx);
   if (sh) {
     const kk = 2 ** dd, N = sh.sh.width, sub = N / kk, sx = (x - (hx << dd)) * sub, sy = (y - (hy << dd)) * sub, fade = z >= 16 ? 0.45 : z >= 15 ? 0.7 : 1;
     ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.globalAlpha = fade;
     ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(sh.sh, sx, sy, sub, sub, 0, 0, R, R);
-    ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = fade * 0.55; ctx.drawImage(sh.hl, sx, sy, sub, sub, 0, 0, R, R); ctx.restore();
+    ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = fade * (dark ? 0.26 : 0.55); ctx.drawImage(sh.hl, sx, sy, sub, sub, 0, 0, R, R); ctx.restore();
     if (C) vpDrawContours(ctx, C, sx, sy, R / sub, z, q, R);
   }
   let a = null;
@@ -2742,7 +2792,7 @@ async function vplanDraw(ctx, r, z, x, y, R, q, wait = true) {
     a = aqfDone.get(r.t.k);
     if (a === undefined) { if (wait) a = await aqfFor(r); else { const p2 = aqfFor(r).then(v => !!v); pending = pending ? Promise.all([pending, p2]).then(([u, v]) => u || v) : p2; } }
   }
-  vpPaint2(ctx, r.t.L, P, z, q, a && a.length ? () => vpDrawAqf(ctx, a, z, x, y, R, q) : null);
+  vpDark = dark; vpPaint2(ctx, r.t.L, P, z, q, a && a.length ? () => vpDrawAqf(ctx, a, z, x, y, R, q) : null); un();
   return { pending }; // (objet : une promesse renvoyée telle quelle serait attendue)
 }
 
@@ -2765,7 +2815,8 @@ function vpLabelCands(T) { // candidats d'une tuile de données, calculés une s
   return (T.lab = out.sort((a, b) => a.pri - b.pri));
 }
 // Passe d'étiquettes : list = [{t, M}] (M : affine données→px), clip = [x0,y0,x1,y1], noWater : noms d'eau déjà fournis par la couche Noms des lacs
-function vpLabelPass(ctx, list, zi, clip, noWater, collide = true) {
+function vpLabelPass(ctx, list, zi, clip, noWater, collide = true, dark = vpDarkState) {
+  vpDark = dark; const unT = vpThemeCtx(ctx);
   const boxes = [], placed = new Map(), hit = (b) => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
   const inClip = (x, y, m = 0) => x >= clip[0] - m && x <= clip[2] + m && y >= clip[1] - m && y <= clip[3] + m;
   const inBox = (b) => inClip(b[0], b[1]) && inClip(b[2], b[3]);
@@ -2872,7 +2923,7 @@ function vpLabelPass(ctx, list, zi, clip, noWater, collide = true) {
     ctx.fillStyle = water ? '#2f6fa8' : c.cls === 'track' || c.cls === 'path' ? '#6e5235' : '#4a4640'; ctx.fillText(c.t, 0, 0); ctx.restore();
   }
   try { ctx.letterSpacing = '0px'; } catch {}
-  ctx.restore();
+  ctx.restore(); unT();
   return placed;
 }
 let vpLastPlaced = null; // noms posés par le Plan topo (la couche Noms des lacs évite de les répéter)
@@ -2900,13 +2951,14 @@ function drawVplanLabels(ctx) {
 // Cartes perso : géométrie + étiquettes dessinées directement dans la tuile composée (espace 256 px)
 async function vplanDrawOn(ctx, z, x, y, toPx) {
   const zd = Math.min(z, VP_MAXD), d0 = z - zd, r = await vpFind(zd, x >> d0, y >> d0); if (!r) return false;
-  await vplanDraw(ctx, r, z, x, y, 256, 1);
+  const dark = !vpForceLight && vpDarkState; // PDF : toujours clair (impression)
+  await vplanDraw(ctx, r, z, x, y, 256, 1, true, dark);
   const list = [], seen = new Set();
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
     const rr = await vpFind(zd, (x + a) >> d0, (y + b) >> d0); if (!rr || seen.has(rr.t.k)) continue; seen.add(rr.t.k);
     list.push({ t: rr.t, M: vpAff(rr.z, rr.x, rr.y, rr.t.ext, toPx) });
   }
-  vpLabelPass(ctx, list, z + 0.4, [-120, -40, 376, 296], false);
+  vpLabelPass(ctx, list, z + 0.4, [-120, -40, 376, 296], false, true, dark);
   return true;
 }
 
@@ -3170,7 +3222,7 @@ async function baseThumbs(list) {
   for (const { id, b } of list) {
     if (run !== thumbRun || !b.isConnected) return;
     const S = SOURCES[id], z = Math.max(S.zmin, Math.min(13, S.zmax)), p = mercPx(lon, lat, z), tx = Math.floor(p[0] / 256), ty = Math.floor(p[1] / 256);
-    const k = `${id}/${z}/${tx}/${ty}`; let img = thumbMem.get(k);
+    const k = `${id}/${z}/${tx}/${ty}${S.mvt && vpDarkState ? '/d' : ''}`; let img = thumbMem.get(k);
     if (img === undefined) {
       try { const r = await composeTile([id], z, tx, ty, null, false, new Map()); img = r.got ? r.canvas : null; } catch { img = null; }
       if (img) { thumbMem.set(k, img); if (thumbMem.size > 24) thumbMem.delete(thumbMem.keys().next().value); }
@@ -3217,10 +3269,16 @@ async function fillBases() {
     b.innerHTML = `<div class="bthumb" style="--tc:${S?.zc || '#9aa0a8'}"><canvas></canvas>${S ? '' : '<span class="bnone">∅</span>'}<i class="bchk">${icon('check')}</i></div><div class="bname"></div><div class="bsub"></div>`;
     b.querySelector('.bname').textContent = S?.name || 'Aucun fond';
     b.querySelector('.bsub').textContent = !S ? 'Seulement ta carte et tes calques' : big ? BASE_TAG[id] : (S.dl ? 'Hors ligne possible' : 'En ligne');
-    b.onclick = () => { settings.base = id; saveSettings(); applyView(); for (const c of cards) c.b.classList.toggle('on', c.id === id); const d = el.querySelector('.bdesc'); if (d) { d.textContent = SOURCES[id]?.desc || (SOURCES[id] ? (SOURCES[id].dl ? 'Téléchargeable hors ligne' : 'En ligne seulement (vues gardées en cache)') : ''); } };
+    b.onclick = () => { settings.base = id; saveSettings(); applyView(); for (const c of cards) c.b.classList.toggle('on', c.id === id); el.querySelector('.bmode')?.classList.toggle('hidden', id !== 'vplan'); const d = el.querySelector('.bdesc'); if (d) { d.textContent = SOURCES[id]?.desc || (SOURCES[id] ? (SOURCES[id].dl ? 'Téléchargeable hors ligne' : 'En ligne seulement (vues gardées en cache)') : ''); } };
     cards.push({ id, b }); return b;
   };
   const grid = document.createElement('div'); grid.className = 'bgrid'; for (const id of BASE_MAIN) grid.appendChild(card(id, true)); el.appendChild(grid);
+  // apparence de la carte de base : auto (thème de l'app), claire ou sombre
+  const mode = document.createElement('div'); mode.className = 'bmode' + (settings.base === 'vplan' && !off ? '' : ' hidden');
+  mode.innerHTML = `<span>Apparence de la carte de base</span><div class="segc"><button data-v="auto">Auto</button><button data-v="light">Claire</button><button data-v="dark">Sombre</button></div>`;
+  const paintMode = () => mode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (settings.vpTheme || 'auto')));
+  mode.querySelectorAll('button').forEach(b => b.onclick = () => { settings.vpTheme = b.dataset.v; saveSettings(); paintMode(); requestDraw(); setTimeout(() => { vpThemeSync(); baseThumbs(cards.filter(c => c.id === 'vplan')); }, 50); });
+  paintMode(); el.appendChild(mode);
   const info = document.createElement('p'); info.className = 'hint bdesc'; const cs = SOURCES[settings.base]; info.textContent = cs ? cs.desc || (cs.dl ? 'Téléchargeable hors ligne' : 'En ligne seulement (vues gardées en cache)') : ''; el.appendChild(info);
   const more = document.createElement('details'); more.className = 'bmore'; more.open = !!settings.base && !BASE_MAIN.includes(settings.base) || !settings.base;
   more.innerHTML = `<summary><span>Autres fonds</span><small>${others.length + 1} choix</small></summary>`;
@@ -3805,7 +3863,10 @@ async function openTileMap(m) {
 }
 // Export GeoPDF. Au-delà de ~36 Mpx, un seul PDF ne s'ouvre plus sur un téléphone (trop d'image à décoder) :
 // on propose alors des feuillets au détail maximal (+ un index), un PDF allégé, ou un seul PDF complet.
-async function exportTileMapPdf(m) {
+async function exportTileMapPdf(m) { // PDF : carte de base toujours claire (impression)
+  vpForceLight = true; try { return await exportTileMapPdf0(m); } finally { vpForceLight = false; }
+}
+async function exportTileMapPdf0(m) {
   if (m.vec && !m._z) { // choix du détail (le plan est redessiné à l'échelle choisie)
     const lat = (m.B.s + m.B.n) / 2, opts = [];
     for (let z = 18; z >= 12; z--) { const n = cmTiles(m.B, m.poly, z).length, res = 156543.034 * Math.cos(lat * D2R) / 2 ** z / 2;

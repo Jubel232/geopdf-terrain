@@ -315,3 +315,7 @@ input.sw:checked::after{transform:translateX(20px)}
 .bmore summary::after{content:'';width:8px;height:8px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);margin:-4px 4px 0 auto;transition:transform .2s}
 .bmore[open] summary::after{transform:rotate(-135deg);margin-top:4px}
 .bmore summary small{color:var(--mut);font-weight:400;font-size:12px}
+.bmode{display:flex;align-items:center;gap:10px;margin:12px 0 0}
+.bmode>span{font-size:13px;font-weight:600;flex:0 0 auto;max-width:42%;line-height:1.2}
+.bmode .segc{flex:1}
+.bmode .segc button{padding:7px 2px;font-size:13px}
