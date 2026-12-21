@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.7.3';
+const APP_VERSION = '4.8';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -105,6 +105,7 @@ const IC = {
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   map: '<path d="M3.5 6.5l5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.8 3.2 2.8 13.8 0 17M12 3.5c-2.8 3.2-2.8 13.8 0 17"/>',
+  mapdl: '<path d="M3.5 6.5l5.5-2 6 2 5.5-2v7"/><path d="M3.5 6.5v13l5.5-2 4 1.3"/><path d="M9 4.5v13M15 6.5v4"/><path d="M18 13.5v7M15.3 17.8l2.7 2.7 2.7-2.7"/>',
   frame: '<path d="M4 8.5V4h4.5M15.5 4H20v4.5M20 15.5V20h-4.5M8.5 20H4v-4.5"/>',
   chevD: '<path d="M6 9.5l6 6 6-6"/>',
   chevU: '<path d="M6 14.5l6-6 6 6"/>',
@@ -324,6 +325,7 @@ const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp
 
 // Système projeté d'affichage : celui du PDF s'il est projeté, sinon MTM NAD83(CSRS) (ou UTM hors Québec)
 const projCache = new Map();
+let prSeen = null; // impression : ce que les superpositions ont réellement dessiné (légende des PDF)
 function autoProj(lon) {
   const n = Math.round((-lon - 49.5) / 3);
   let key, name, def;
@@ -426,6 +428,7 @@ addEventListener('online', updateNet); addEventListener('offline', updateNet); u
 // Formulaire modal générique -> Promise<{action, values}|null>
 const PALETTE = ['#c62828', '#e65100', '#f9a825', '#2e7d32', '#00897b', '#1565c0', '#5e35b1', '#ad1457', '#6d4c41', '#37474f', '#000000', '#ffffff'];
 function form({ title, fields = [], buttons = [{ label: 'OK', value: 'ok', cls: 'pri' }], html = '', onChange = null }) {
+  if (window.__formHook) { const v = window.__formHook({ title, fields }); if (v !== undefined) return Promise.resolve(v); } // (tests automatisés)
   return new Promise((resolve) => {
     $('mTitle').textContent = title; const body = $('mBody'); body.innerHTML = html;
     const read = () => {
@@ -1298,11 +1301,11 @@ let edit = null;
 function startEdit(mode) {
   if (!geoOK()) return toast('Carte non géoréférencée');
   edit = { mode, coords: [] };
-  $('editBar').classList.remove('hidden'); $('fabAdd').classList.add('hidden'); hidePopup();
+  $('editBar').classList.remove('hidden'); $('fabAdd').classList.add('hidden'); $('btnMaps').classList.add('hidden'); hidePopup();
   setIcon($('eDone'), mode === 'measure' ? 'download' : 'check');
   updateEditStats(); requestDraw();
 }
-function cancelEdit() { edit = null; $('editBar').classList.add('hidden'); $('fabAdd').classList.remove('hidden'); requestDraw(); }
+function cancelEdit() { edit = null; $('editBar').classList.add('hidden'); $('fabAdd').classList.remove('hidden'); $('btnMaps').classList.remove('hidden'); requestDraw(); }
 function editCoordsWithCross() { const [cx, cy] = centerPt(); const c = s2w(cx, cy); return [...edit.coords, [c[0], c[1]]]; }
 function updateEditStats() {
   if (!edit) return;
@@ -2046,7 +2049,7 @@ function trqDrawOn(ctx, toPx, z, x0, y0, x1, y1) { // pour les cartes perso
     const t = trqMem.get(`trq:0/${zt}/${x}/${y}`); if (t) for (const f of t.feats) seen.set(f.id, f);
   }
   for (const f of seen.values()) {
-    const [, col] = TRQ_TYPES[f.l] || ['', '#455a64'];
+    const [, col] = TRQ_TYPES[f.l] || ['', '#455a64']; if (prSeen) prSeen.trq.add(f.l);
     ctx.beginPath(); for (const ring of f.rings) ring.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
     ctx.globalAlpha = 0.08; ctx.fillStyle = col; ctx.fill('evenodd'); ctx.globalAlpha = 1; ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke();
   }
@@ -2225,6 +2228,7 @@ async function hydroDrawOn(ctx, z, x, y, toPx) { // cartes perso
   if (hyMeta === undefined) await hyLoadMeta();
   const n = 2 ** z, B = { w: tLon(x - 0.5, n), e: tLon(x + 1.5, n), n: tLat(y - 0.5, n), s: tLat(y + 1.5, n) }, r = hyRange(B), list = [];
   for (let a = r.x0; a <= r.x1; a++) for (let b = r.y0; b <= r.y1; b++) { if (hyMeta && !hyMeta.has(a + '_' + b)) continue; const t = await hyPreload(a, b); if (t.st === 'ok') list.push(...t.a); }
+  if (prSeen && list.length) prSeen.hydro = true;
   hyPaint(ctx, list.sort((p, q) => p[4] - q[4]), toPx, z - 0.5, [-150, -20, 406, 276], false, false);
   return true;
 }
@@ -2305,6 +2309,7 @@ async function bathyDrawOn(ctx, z, x, y, toPx) { // cartes perso
   if (bathyMeta === undefined) await bathyLoadMeta();
   const n = 2 ** z, B = { w: tLon(x, n), e: tLon(x + 1, n), n: tLat(y, n), s: tLat(y + 1, n) }, r = bathyRange(B), tiles = [];
   for (let a = r.x0; a <= r.x1; a++) for (let b = r.y0; b <= r.y1; b++) { if (bathyMeta && !bathyMeta.has(a + '_' + b)) continue; const t = await bathyPreload(a, b); if (t.st === 'ok') tiles.push(t); }
+  if (prSeen && tiles.length) prSeen.bathy = true;
   if (tiles.length) bathyPaint(ctx, tiles, toPx, { lw: z < 13 ? 0.7 : z < 15 ? 0.9 : 1.15, labels: z >= 15, clip: [-60, -20, 316, 276], noOverlap: false });
   return true;
 }
@@ -2764,8 +2769,8 @@ function aqfFor(r) { // tronçons manquants pour la tuile de données r (coordon
   })().catch(() => { aqfPend.delete(key); return null; });
   aqfPend.set(key, pr); return pr;
 }
-function vpDrawAqf(ctx, list, z, x, y, R, q) {
-  const S = (2 * VP_R) / 2 ** z, x0 = -VP_R + x * S, y1 = VP_R - y * S, X = (m) => ((m - x0) / S) * R, Y = (m) => ((y1 - m) / S) * R, lw = (b, k) => vpW(b, z, k) * q;
+function vpDrawAqf(ctx, list, z0, x, y, R, q, z = z0) { // z0 : tuile (géométrie) ; z : zoom de style (impression)
+  const S = (2 * VP_R) / 2 ** z0, x0 = -VP_R + x * S, y1 = VP_R - y * S, X = (m) => ((m - x0) / S) * R, Y = (m) => ((y1 - m) / S) * R, lw = (b, k) => vpW(b, z, k) * q;
   const draw = (fs, w, color, dash, cap = 'round') => { if (!fs.length) return; ctx.beginPath();
     for (const f of fs) { const p = f.pts; ctx.moveTo(X(p[0]), Y(p[1])); for (let i = 2; i < p.length; i += 2) ctx.lineTo(X(p[i]), Y(p[i + 1])); }
     ctx.lineWidth = w; ctx.strokeStyle = color; ctx.setLineDash(dash || []); ctx.lineCap = cap; ctx.lineJoin = 'round'; ctx.stroke(); ctx.setLineDash([]); };
@@ -2786,29 +2791,33 @@ async function vplanRaster(z, x, y) {
 }
 // Dessine la tuile (z,x,y) dans un carré de taille R px à partir des données r ; q = px par px écran.
 // wait = false : n'attend pas le relief (renvoie une promesse qui se résout quand il est prêt)
-async function vplanDraw(ctx, r, z, x, y, R, q, wait = true, dark = false) {
+// zs : zoom « de style » (impression à une échelle donnée : traits et seuils d'affichage de cette échelle, géométrie de la tuile z)
+// seen (impression) : ce qui est réellement dessiné, pour la légende des PDF
+async function vplanDraw(ctx, r, z, x, y, R, q, wait = true, dark = false, zs = z, seen = null) {
   const dt = z - r.z, k = 2 ** dt, s = (R * k) / r.t.ext;
   const tx = -(x - (r.x << dt)) * R, ty = -(y - (r.y << dt)) * R, A = [s, tx, ty];
-  vpDark = dark; let un = vpThemeCtx(ctx); const P = vpPaint(ctx, r.t.L, A, z, q, R, R); un();
+  vpDark = dark; let un = vpThemeCtx(ctx); const P = vpPaint(ctx, r.t.L, A, zs, q, R, R); un();
   // relief : tuile MNE la plus proche (≤ z12), agrandie en douceur
-  const dz = Math.max(3, Math.min(z, VP_DEM_MAX)), dd = z - dz, hx = x >> dd, hy = y >> dd, iv = vpInterval(z);
+  const dz = Math.max(3, Math.min(z, VP_DEM_MAX)), dd = z - dz, hx = x >> dd, hy = y >> dd, iv = vpInterval(zs);
   let sh = vpDemDone.get(`${dz}/${hx}/${hy}`), C = iv ? vpIsoDone.get(`${dz}/${hx}/${hy}/${iv}`) : null, pending = null;
   if (wait) { sh = await vpShade(dz, hx, hy); if (sh && iv) C = await vpContours(dz, hx, hy, iv); }
   else if (!sh || (iv && !C)) pending = (async () => { const s2 = await vpShade(dz, hx, hy); if (s2 && iv) await vpContours(dz, hx, hy, iv); return !!s2; })();
   vpDark = dark; un = vpThemeCtx(ctx);
   if (sh) {
-    const kk = 2 ** dd, N = sh.sh.width, sub = N / kk, sx = (x - (hx << dd)) * sub, sy = (y - (hy << dd)) * sub, fade = z >= 16 ? 0.45 : z >= 15 ? 0.7 : 1;
+    const kk = 2 ** dd, N = sh.sh.width, sub = N / kk, sx = (x - (hx << dd)) * sub, sy = (y - (hy << dd)) * sub, fade = zs >= 16 ? 0.45 : zs >= 15 ? 0.7 : 1;
     ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.globalAlpha = fade;
     if (dark) ctx.globalAlpha = fade * 0.85; ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(sh.sh, sx, sy, sub, sub, 0, 0, R, R);
     ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = fade * (dark ? 0.15 : 0.55); ctx.drawImage(sh.hl, sx, sy, sub, sub, 0, 0, R, R); ctx.restore();
-    if (C) vpDrawContours(ctx, C, sx, sy, R / sub, z, q, R);
+    if (C) vpDrawContours(ctx, C, sx, sy, R / sub, zs, q, R);
+    if (seen) { seen.relief = true; if (C && C.lines?.length) seen.iv = iv; }
   }
   let a = null;
-  if (z >= 11) { // chemins forestiers officiels absents d'OSM (sous les routes du plan)
+  if (zs >= 11) { // chemins forestiers officiels absents d'OSM (sous les routes du plan)
     a = aqfDone.get(r.t.k);
     if (a === undefined) { if (wait) a = await aqfFor(r); else { const p2 = aqfFor(r).then(v => !!v); pending = pending ? Promise.all([pending, p2]).then(([u, v]) => u || v) : p2; } }
   }
-  vpDark = dark; vpPaint2(ctx, r.t.L, P, z, q, a && a.length ? () => vpDrawAqf(ctx, a, z, x, y, R, q) : null); un();
+  vpDark = dark; vpPaint2(ctx, r.t.L, P, zs, q, a && a.length ? () => vpDrawAqf(ctx, a, z, x, y, R, q, zs) : null); un();
+  if (seen) { seen.tiles.add(r.t); seen.zs = zs; if (a) for (const f of a) seen.aqr.add(f.c); }
   return { pending }; // (objet : une promesse renvoyée telle quelle serait attendue)
 }
 
@@ -2837,7 +2846,7 @@ function vpLabelPass(ctx, list, zi, clip, noWater, collide = true, dark = vpDark
   const inClip = (x, y, m = 0) => x >= clip[0] - m && x <= clip[2] + m && y >= clip[1] - m && y <= clip[3] + m;
   const inBox = (b) => inClip(b[0], b[1]) && inClip(b[2], b[3]);
   const near = (t, x, y, d) => (placed.get(t) || []).some(([a, b]) => Math.hypot(a - x, b - y) < d);
-  const all = []; for (const it of list) for (const c of vpLabelCands(it.t)) if (zi >= c.minz && !(noWater && (c.k === 'wn' || (c.k === 'rv' && !c.lake)))) all.push([c, it.M]);
+  const all = []; for (const it of list) for (const c of vpLabelCands(it.t)) if (zi >= c.minz && !(noWater && (c.k === 'wn' || (c.k === 'rv' && (!c.lake || noWater === 'all'))))) all.push([c, it.M]);
   all.sort((a, b) => a[0].pri - b[0].pri);
   ctx.save(); ctx.lineJoin = 'round'; ctx.textBaseline = 'middle';
   let curF = '', curL = '', nLines = 0;
@@ -2965,17 +2974,100 @@ function drawVplanLabels(ctx) {
   vpLastPlaced = vpLabelPass(ctx, uniq, zi, [6, top + 4, innerWidth - 6, bot - 4], settings.overlays.includes('hydro'));
 }
 // Cartes perso : géométrie + étiquettes dessinées directement dans la tuile composée (espace 256 px)
-async function vplanDrawOn(ctx, z, x, y, toPx) {
+async function vplanDrawOn(ctx, z, x, y, toPx, opt = {}) { // opt.sty : agrandissement des traits et textes ; opt.zs : zoom de style ; opt.labels
   const zd = Math.min(z, VP_MAXD), d0 = z - zd, r = await vpFind(zd, x >> d0, y >> d0); if (!r) return false;
-  const dark = !vpForceLight && vpDarkState; // PDF : toujours clair (impression)
-  await vplanDraw(ctx, r, z, x, y, 256, 1, true, dark);
-  const list = [], seen = new Set();
+  const dark = !vpForceLight && vpDarkState, sty = opt.sty || 1, zs = opt.zs ?? z; // PDF : toujours clair (impression)
+  await vplanDraw(ctx, r, z, x, y, 256, sty, true, dark, zs, opt.seen);
+  if (opt.labels === false) return true;
+  const list = [], seen = new Set(), tp = sty === 1 ? toPx : (lon, lat) => { const p = toPx(lon, lat); return [p[0] / sty, p[1] / sty]; };
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
     const rr = await vpFind(zd, (x + a) >> d0, (y + b) >> d0); if (!rr || seen.has(rr.t.k)) continue; seen.add(rr.t.k);
-    list.push({ t: rr.t, M: vpAff(rr.z, rr.x, rr.y, rr.t.ext, toPx) });
+    list.push({ t: rr.t, M: vpAff(rr.z, rr.x, rr.y, rr.t.ext, tp) });
   }
-  vpLabelPass(ctx, list, z + 0.4, [-120, -40, 376, 296], false, true, dark);
+  ctx.save(); ctx.scale(sty, sty);
+  vpLabelPass(ctx, list, zs + 0.4, [-120 / sty, -40 / sty, 376 / sty, 296 / sty], false, true, dark);
+  ctx.restore();
   return true;
+}
+// ---- Légende (PDF) : éléments du plan réellement présents à l'échelle imprimée, avec leur vrai style
+const VP_LEG = [ // clé, libellé
+  ['r_major', 'Route principale'], ['r_sec', 'Route secondaire'], ['r_minor', 'Route locale'], ['aqr_main', 'Chemin forestier'],
+  ['track', 'Chemin de terre'], ['aqr_win', "Chemin d'hiver"], ['path', 'Sentier'], ['rail', 'Voie ferrée'], ['ferry', 'Traversier'],
+  ['water', "Plan d'eau"], ['river', 'Rivière'], ['stream', 'Ruisseau'], ['wetland', 'Milieu humide'], ['wood', 'Forêt'], ['grass', 'Milieu ouvert'],
+  ['farmland', 'Terre agricole'], ['rock', 'Roc, éboulis'], ['sand', 'Sable, plage'], ['resid', 'Secteur habité'], ['indus', 'Commerce, industrie'], ['building', 'Bâtiment'],
+  ['aeroway', 'Aéroport'], ['park', 'Aire protégée'], ['boundary', 'Limite administrative'], ['contour', 'Courbe de niveau'],
+];
+function vpLegendKeys(seen) {
+  const z = seen.zs ?? 14, has = new Set();
+  const road = { motorway: 'r_major', trunk: 'r_major', primary: 'r_major', secondary: 'r_sec', tertiary: 'r_sec', minor: 'r_minor', service: 'r_minor', raceway: 'r_minor', busway: 'r_minor' };
+  for (const T of seen.tiles) { const L = T.L;
+    for (const f of L.landcover?.feats || []) { if (f.type !== 3) continue; const c = f.p.class, sc = f.p.subclass;
+      if (c === 'wood' || c === 'forest') has.add('wood'); else if (c === 'wetland') has.add('wetland'); else if (c === 'farmland') has.add('farmland');
+      else if (['rock', 'bare_rock', 'scree'].includes(c) || ['rock', 'bare_rock', 'scree'].includes(sc)) has.add('rock'); else if (c === 'sand' || sc === 'beach' || sc === 'sand') has.add('sand');
+      else if (c === 'grass' || ['grass', 'meadow', 'scrub', 'park', 'garden'].includes(sc)) has.add('grass'); }
+    if (z >= 10) for (const f of L.landuse?.feats || []) { if (f.type !== 3) continue; const c = f.p.class;
+      if (['residential', 'suburb', 'neighbourhood'].includes(c)) has.add('resid'); else if (['commercial', 'retail', 'industrial'].includes(c)) has.add('indus'); }
+    if (L.water?.feats.some(f => f.type === 3)) has.add('water');
+    for (const f of L.waterway?.feats || []) { if (f.type !== 2) continue; if (['river', 'canal'].includes(f.p.class)) { if (z >= 8) has.add('river'); } else if (z >= 12) has.add('stream'); }
+    if (z >= 7 && L.park?.feats.some(f => f.type === 3)) has.add('park');
+    if (z >= 13 && L.building?.feats.length) has.add('building');
+    if (L.aeroway?.feats.length) has.add('aeroway');
+    if ((L.boundary?.feats || []).some(f => f.type === 2 && !f.p.maritime && (f.p.admin_level <= 4 || (z >= 10 && f.p.admin_level <= 8)))) has.add('boundary');
+    for (const f of L.transportation?.feats || []) { if (f.type !== 2) continue; const c = f.p.class;
+      if (road[c]) { if (z >= VPR[c][0]) has.add(road[c]); } else if (c === 'track') { if (z >= 10) has.add('track'); } else if (c === 'path') { if (z >= 12.5) has.add('path'); }
+      else if (c === 'rail' || c === 'transit') { if (z >= 9) has.add('rail'); } else if (c === 'ferry') has.add('ferry'); }
+  }
+  for (const c of seen.aqr) { if (c === 'hn' || c === 'c13') has.add('aqr_main'); else if (c === 'hiv') { if (z >= 13) has.add('aqr_win'); } else has.add('track'); }
+  if (seen.iv) has.add('contour'); if (seen.relief) has.add('relief');
+  return VP_LEG.filter(([k]) => has.has(k)).map(([k, l]) => [k, k === 'contour' ? `Courbe de niveau (${seen.iv} m)` : l]);
+}
+// Échantillon de légende : W × H px, q px par px écran, z zoom de style (mêmes couleurs et épaisseurs que la carte)
+function vpLegendSwatch(ctx, key, W, H, q, z) {
+  const lw = (b, k) => vpW(b, z, k) * q, curve = () => { ctx.beginPath(); ctx.moveTo(W * 0.06, H * 0.66); ctx.bezierCurveTo(W * 0.38, H * 0.82, W * 0.6, H * 0.18, W * 0.94, H * 0.36); };
+  const line = (w, c, d, cap = 'round') => { curve(); ctx.lineWidth = w; ctx.strokeStyle = c; ctx.setLineDash(d || []); ctx.lineCap = cap; ctx.lineJoin = 'round'; ctx.stroke(); ctx.setLineDash([]); };
+  const box = (fill, stroke, sw = 0.8) => { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(1, 1, W - 2, H - 2, 2.5 * q) : ctx.rect(1, 1, W - 2, H - 2); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.lineWidth = sw * q; ctx.strokeStyle = stroke; ctx.stroke(); } };
+  const roadOf = (c) => { const st = VPR[c], w = Math.max(1.1 * q, vpW(st[1], z, z < 14 ? 0.4 : 0.62) * q, 2.2 * q);
+    line(w + Math.max(1.1 * q, w * 0.3) * 2, z < 14 && st[2] === '#ffffff' ? '#a3978a' : st[3]); line(w, st[2]); };
+  const land = () => box(VPC.land, 'rgba(0,0,0,.10)');
+  switch (key) {
+    case 'r_major': land(); roadOf('primary'); break;
+    case 'r_sec': land(); roadOf('secondary'); break;
+    case 'r_minor': land(); roadOf('minor'); break;
+    case 'aqr_main': { land(); const mw = Math.max(1.6 * q, lw(2.6, 0.45)); line(mw + 2.2 * q, '#a2865a'); line(mw, '#fff6e2'); break; }
+    case 'track': land(); vpTrackDraw(z, q, lw, (w, c, d, cap) => line(Math.max(w, 0.9 * q), c, d, cap)); break;
+    case 'aqr_win': land(); line(Math.max(1.3 * q, lw(1.5, 0.45)), 'rgba(125,151,179,.9)', [1.5 * q, 3 * q]); break;
+    case 'path': { land(); const pw = Math.max(1.1 * q, lw(1.35, 0.4)); line(pw + 2 * q, 'rgba(255,253,245,.6)'); line(pw, '#b0532f', [Math.max(2.4 * q, lw(3, 0.4)), Math.max(2 * q, lw(2.4, 0.4))], 'butt'); break; }
+    case 'rail': land(); line(Math.max(2 * q, lw(2.4, 0.5)), '#9b9b9b', null, 'butt'); line(Math.max(0.9 * q, lw(1, 0.5)), '#ffffff', [4 * q, 4 * q], 'butt'); break;
+    case 'ferry': land(); line(1.4 * q, '#6aa3d6', [5 * q, 4 * q]); break;
+    case 'water': box(VPC.water, VPC.shore, 1); break;
+    case 'river': land(); line(Math.max(2.4 * q, lw(2.4, 0.7)), VPC.waterLine); break;
+    case 'stream': land(); line(Math.max(1.1 * q, lw(1.1, 0.5)), VPC.waterLine); break;
+    case 'wetland': box(VPC.land, 'rgba(0,0,0,.10)'); ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(80,140,190,.7)'; ctx.lineWidth = 1 * q;
+      for (const [x, y] of [[0.16, 0.42], [0.5, 0.72], [0.66, 0.3]]) { ctx.beginPath(); ctx.moveTo(W * x, H * y); ctx.lineTo(W * x + 5 * q, H * y); ctx.stroke(); ctx.beginPath(); ctx.moveTo(W * x + 1.5 * q, H * y - 2 * q); ctx.lineTo(W * x + 3.5 * q, H * y - 2 * q); ctx.stroke(); } ctx.restore(); break;
+    case 'wood': box(VPC.wood, 'rgba(0,0,0,.10)'); break;
+    case 'grass': box(VPC.grass, 'rgba(0,0,0,.10)'); break;
+    case 'farmland': box(VPC.farmland, 'rgba(0,0,0,.10)'); break;
+    case 'rock': box(VPC.rock, 'rgba(0,0,0,.10)'); break;
+    case 'sand': box(VPC.sand, 'rgba(0,0,0,.10)'); break;
+    case 'resid': box(VPC.resid, 'rgba(0,0,0,.10)'); break;
+    case 'indus': box(VPC.indus, 'rgba(0,0,0,.10)'); break;
+    case 'building': land(); ctx.fillStyle = VPC.building; ctx.strokeStyle = VPC.buildingLine; ctx.lineWidth = 0.7 * q;
+      for (const [x, y, w, h] of [[0.18, 0.25, 0.22, 0.45], [0.5, 0.35, 0.3, 0.4]]) { ctx.fillRect(W * x, H * y, W * w, H * h); ctx.strokeRect(W * x, H * y, W * w, H * h); } break;
+    case 'aeroway': box('#e4e0e6', 'rgba(0,0,0,.10)'); ctx.strokeStyle = '#d8d3dc'; ctx.lineWidth = 3.5 * q; ctx.beginPath(); ctx.moveTo(W * 0.12, H * 0.7); ctx.lineTo(W * 0.88, H * 0.3); ctx.stroke(); break;
+    case 'park': box(VPC.land); ctx.save(); ctx.clip(); ctx.lineWidth = 6 * q; ctx.strokeStyle = 'rgba(95,157,85,.2)'; ctx.stroke(); ctx.restore();
+      ctx.lineWidth = 1 * q; ctx.strokeStyle = 'rgba(85,145,75,.7)'; ctx.setLineDash([5 * q, 3 * q]); ctx.stroke(); ctx.setLineDash([]); break;
+    case 'boundary': land(); ctx.beginPath(); ctx.moveTo(W * 0.05, H / 2); ctx.lineTo(W * 0.95, H / 2); ctx.lineWidth = 1.4 * q; ctx.strokeStyle = 'rgba(140,115,180,.8)'; ctx.setLineDash([6 * q, 3 * q]); ctx.stroke(); ctx.setLineDash([]); break;
+    case 'contour': land(); for (const [dy, major] of [[0.3, true], [0.62, false], [0.86, false]]) { ctx.beginPath(); ctx.moveTo(W * 0.04, H * (dy + 0.08)); ctx.bezierCurveTo(W * 0.35, H * (dy - 0.12), W * 0.65, H * (dy + 0.14), W * 0.96, H * (dy - 0.04));
+      ctx.lineWidth = (major ? 1.25 : 0.7) * q; ctx.strokeStyle = major ? 'rgba(150,104,58,.75)' : 'rgba(160,118,74,.5)'; ctx.stroke(); } break;
+    case 'relief': { box(VPC.land); const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, 'rgba(255,255,255,.65)'); g.addColorStop(0.45, 'rgba(255,255,255,0)'); g.addColorStop(0.55, 'rgba(70,60,50,0)'); g.addColorStop(1, 'rgba(70,60,50,.35)');
+      ctx.save(); ctx.clip(); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.restore(); ctx.lineWidth = 0.8 * q; ctx.strokeStyle = 'rgba(0,0,0,.10)'; ctx.stroke(); break; }
+  }
+}
+// Étiquettes du plan pour toute une image d'impression d'un coup (pas de doublons aux joints de tuiles)
+async function vplanLabelsOn(ctx, zd, tiles, toPx, u, zs, clip, noWater) {
+  const list = [], seen = new Set(), tp = (lon, lat) => { const p = toPx(lon, lat); return [p[0] / u, p[1] / u]; };
+  for (const [x, y] of tiles) { const rr = await vpFind(zd, x, y); if (!rr || seen.has(rr.t.k)) continue; seen.add(rr.t.k); list.push({ t: rr.t, M: vpAff(rr.z, rr.x, rr.y, rr.t.ext, tp) }); }
+  ctx.save(); ctx.scale(u, u); vpLabelPass(ctx, list, zs + 0.4, clip.map(v => v / u), noWater, true, false); ctx.restore();
 }
 
 // ============================================================ Feuille : onglets
@@ -3317,32 +3409,8 @@ async function fillBases() {
       if (e.target.checked && id === 'cadastre' && settings.cadWarn && !(await cadastreWarning())) { e.target.checked = false; return; }
       settings.overlays = e.target.checked ? [...new Set([...settings.overlays, id])] : settings.overlays.filter(x => x !== id); saveSettings(); requestDraw();
     });
-  h('Hors ligne');
-  { const o = document.createElement('label'); o.className = 'opt';
-    o.innerHTML = `<input type="checkbox" ${settings.showZones ? 'checked' : ''}><div class="d">Afficher les limites des zones téléchargées<small>Un contour par couche, avec ses niveaux de zoom</small></div>`;
-    o.querySelector('input').onchange = (e) => { settings.showZones = e.target.checked; saveSettings(); requestDraw(); }; el.appendChild(o); }
-  const b = document.createElement('div'); b.className = 'row wrap';
-  b.innerHTML = `<button id="bDl">${icon('frame')}Zone affichée</button><button id="bDlP">${icon('polygon')}Tracer un polygone</button>${settings.lastPoly ? `<button id="bDlL">${icon('polygon')}Dernier polygone</button>` : ''}`;
-  el.appendChild(b); $('bDl').onclick = () => downloadDialog(); $('bDlP').onclick = () => { $('sheet').classList.add('hidden'); startEdit('dlzone'); toast('Place les sommets de la zone avec la croix, puis valide'); };
-  if (settings.lastPoly) $('bDlL').onclick = () => downloadDialog({ poly: settings.lastPoly });
-  const zones = (await dbAll('zones')).sort((a, b) => b.t - a.t);
-  for (const z of zones) {
-    const d = document.createElement('div'); d.className = 'feat'; d.style.paddingLeft = '0';
-    d.innerHTML = `<div class="t"><span></span><small>${zoneDesc(z)}</small></div><button class="v">Voir</button><button class="ib x">${icon('trash')}</button>`;
-    d.querySelector('span').textContent = z.name;
-    d.querySelector('.v').onclick = () => { $('sheet').classList.add('hidden'); fitBounds(z.b); showZone(z); };
-    d.querySelector('.x').onclick = async () => { if (!(await confirmBox(`Supprimer la zone « ${z.name} » ?`))) return; await deleteZone(z); fillBases(); };
-    el.appendChild(d);
-  }
-  const n = await dbCount('tiles');
-  const p = document.createElement('p'); p.className = 'hint';
-  p.innerHTML = `${n} tuiles stockées sur le téléphone. `;
-  const clr = document.createElement('button'); clr.textContent = 'Tout vider'; clr.style.padding = '4px 10px';
-  clr.onclick = async () => { if (!(await confirmBox('Supprimer toutes les tuiles, zones et données hors ligne ?', 'Vider'))) return; await dbClear('tiles'); await dbClear('zones'); zonesMem = []; await dbClear('vcache'); vcache = null; tcache.clear(); fillBases(); requestDraw(); };
-  p.appendChild(clr); el.appendChild(p);
-  const a = document.createElement('p'); a.className = 'hint';
-  a.textContent = 'Sources : OpenStreetMap, OpenTopoMap et Esri ne permettent pas le téléchargement en masse ; leurs tuiles consultées restent en cache. Les données du Québec (CC BY 4.0) et de RNCan (Licence du gouvernement ouvert) sont téléchargeables.';
-  el.appendChild(a);
+  const go = document.createElement('p'); go.className = 'hint'; go.style.marginTop = '14px';
+  go.innerHTML = `Créer une carte et télécharger des zones hors ligne : bouton ${icon('mapdl')} en haut à gauche de la carte.`; el.appendChild(go);
 }
 function zoneDesc(z) {
   const lv = z.levels ? Object.entries(z.levels).filter(([id]) => !SOURCES[id]?.hidden).map(([id, l]) => `${SOURCES[id]?.short || id} z${l[0]}–${l[1]}`).join(', ') : `zoom ${z.z0}–${z.z1}`;
@@ -3573,7 +3641,64 @@ if ('serviceWorker' in navigator) {
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 loadData().then(renderList);
 navigator.geolocation?.getCurrentPosition?.((p) => { lastFix = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }; renderList(); }, () => {}, { maximumAge: 600000, timeout: 20000 });
-window.__gpt = { identifyAt, view, get frame() { return frame; }, get feats() { return feats; }, get layers() { return layers; }, get settings() { return settings; }, w2s: (a, b) => w2s(a, b), s2w: (a, b) => s2w(a, b), centerPt, applyView, zoomRotAt, toGeoJSON, toKML, toGPX, toCSV, parseVector, extractGeoref };
+window.__gpt = { t: { saveLayer, saveFeat, uid, defStyle, requestDraw, buildVectorMap, buildCustomMap, exportTileMapPdf, dbAll, openMapsSheet, applyView, get settings() { return settings; }, get feats() { return feats; }, get layers() { return layers; } }, identifyAt, view, get frame() { return frame; }, get feats() { return feats; }, get layers() { return layers; }, get settings() { return settings; }, w2s: (a, b) => w2s(a, b), s2w: (a, b) => s2w(a, b), centerPt, applyView, zoomRotAt, toGeoJSON, toKML, toGPX, toCSV, parseVector, extractGeoref };
+
+// ============================================================ Cartes et hors ligne (bouton en haut à gauche)
+function openMapsSheet() { $('mapsSheet').classList.remove('hidden'); fillMaps(); }
+$('btnMaps').onclick = openMapsSheet;
+$('btnCloseMaps').onclick = () => $('mapsSheet').classList.add('hidden');
+$('mapsSheet').addEventListener('click', (e) => { if (e.target.id === 'mapsSheet') $('mapsSheet').classList.add('hidden'); });
+async function fillMaps() {
+  const el = $('mapsBody'); el.innerHTML = '';
+  const onBase = frame?.type === 'base' && geoOK(), close = () => $('mapsSheet').classList.add('hidden');
+  const sec = (ico, title, sub) => { const d = document.createElement('div'); d.className = 'msec'; d.innerHTML = `<div class="mhead">${icon(ico)}<div><b></b><small></small></div></div>`; d.querySelector('b').textContent = title; d.querySelector('small').textContent = sub; el.appendChild(d); return d; };
+  const acts = (box, list) => { const r = document.createElement('div'); r.className = 'macts'; for (const [ic, lab, fn, pri] of list) { const b = document.createElement('button'); b.className = pri ? 'pri' : ''; b.innerHTML = `${icon(ic)}<span></span>`; b.querySelector('span').textContent = lab; b.disabled = !onBase; b.onclick = fn; r.appendChild(b); } box.appendChild(r); };
+  // créer une carte
+  const s1 = sec('map', 'Créer une carte', 'Gardée sur le téléphone, utilisable hors ligne, et exportable en PDF prêt à imprimer.');
+  acts(s1, [['frame', 'Zone affichée', () => { close(); createMapDialog({ bounds: viewBounds() }); }, true],
+    ['polygon', 'Tracer une zone', () => { close(); startEdit('mapzone'); toast('Place les sommets de la zone avec la croix, puis valide'); }],
+    ...(settings.lastPoly ? [['polygon', 'Dernière zone', () => { close(); createMapDialog({ poly: settings.lastPoly }); }]] : [])]);
+  if (!onBase) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Ouvre la Carte de base pour créer une carte ou télécharger une zone.'; s1.appendChild(p); }
+  const maps = (await dbAll('maps')).filter(m => m.kind === 'tiles').sort((a, b) => b.added - a.added);
+  if (maps.length) {
+    const ls = document.createElement('div'); ls.className = 'mlist';
+    for (const m of maps) {
+      const d = document.createElement('div'); d.className = 'mrow';
+      d.innerHTML = `<div class="mth"></div><div class="t"><span></span><small>${m.vec ? 'Vectorielle' : 'Images'} · ${fmtMo(m.size || 0)} · ${new Date(m.added).toLocaleDateString('fr-CA')}</small></div><button class="o">Ouvrir</button><button class="p">${icon('doc')}PDF</button>`;
+      d.querySelector('span').textContent = m.name; if (m.thumb) d.querySelector('.mth').style.backgroundImage = `url(${m.thumb})`;
+      d.querySelector('.o').onclick = () => { close(); openTileMap(m); };
+      d.querySelector('.p').onclick = () => { close(); exportTileMapPdf(m); };
+      ls.appendChild(d);
+    }
+    s1.appendChild(ls);
+  }
+  // zones hors ligne
+  const s2 = sec('download', 'Zones hors ligne', 'Les fonds et couches de la zone sont gardés sur le téléphone pour fonctionner sans réseau.');
+  acts(s2, [['frame', 'Zone affichée', () => { close(); downloadDialog(); }, true],
+    ['polygon', 'Tracer une zone', () => { close(); startEdit('dlzone'); toast('Place les sommets de la zone avec la croix, puis valide'); }],
+    ...(settings.lastPoly ? [['polygon', 'Dernière zone', () => { close(); downloadDialog({ poly: settings.lastPoly }); }]] : [])]);
+  { const o = document.createElement('label'); o.className = 'opt';
+    o.innerHTML = `<input type="checkbox" ${settings.showZones ? 'checked' : ''}><div class="d">Afficher les limites des zones sur la carte<small>Un contour par couche, avec ses niveaux de zoom</small></div>`;
+    o.querySelector('input').onchange = (e) => { settings.showZones = e.target.checked; saveSettings(); requestDraw(); }; s2.appendChild(o); }
+  const zones = (await dbAll('zones')).sort((a, b) => b.t - a.t);
+  for (const z of zones) {
+    const d = document.createElement('div'); d.className = 'feat'; d.style.paddingLeft = '0';
+    d.innerHTML = `<div class="t"><span></span><small>${zoneDesc(z)}</small></div><button class="v">Voir</button><button class="ib x">${icon('trash')}</button>`;
+    d.querySelector('span').textContent = z.name;
+    d.querySelector('.v').onclick = () => { close(); fitBounds(z.b); showZone(z); };
+    d.querySelector('.x').onclick = async () => { if (!(await confirmBox(`Supprimer la zone « ${z.name} » ?`))) return; await deleteZone(z); fillMaps(); };
+    s2.appendChild(d);
+  }
+  const n = await dbCount('tiles');
+  const p = document.createElement('p'); p.className = 'hint';
+  p.innerHTML = `${n.toLocaleString('fr-CA')} tuiles stockées sur le téléphone. `;
+  const clr = document.createElement('button'); clr.textContent = 'Tout vider'; clr.style.padding = '4px 10px';
+  clr.onclick = async () => { if (!(await confirmBox('Supprimer toutes les tuiles, zones et données hors ligne ?', 'Vider'))) return; await dbClear('tiles'); await dbClear('zones'); zonesMem = []; await dbClear('vcache'); vcache = null; tcache.clear(); fillMaps(); requestDraw(); };
+  p.appendChild(clr); s2.appendChild(p);
+  const a = document.createElement('p'); a.className = 'hint';
+  a.textContent = 'OpenStreetMap, OpenTopoMap et Esri ne permettent pas le téléchargement en masse : leurs vues consultées restent en cache. Les données du Québec (CC BY 4.0) et de RNCan (Licence du gouvernement ouvert) sont téléchargeables.';
+  s2.appendChild(a);
+}
 
 // ============================================================ Cartes perso : pyramide de tuiles locale (+ export GeoPDF à la demande)
 const WKT_3857 = 'PROJCS["WGS 84 / Pseudo-Mercator",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Mercator_1SP"],PARAMETER["central_meridian",0],PARAMETER["scale_factor",1],PARAMETER["false_easting",0],PARAMETER["false_northing",0],UNIT["metre",1],AUTHORITY["EPSG","3857"]]';
@@ -3702,12 +3827,14 @@ async function repairTileMap(m) {
 }
 const toJpeg = (c, q = 0.88) => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('image illisible (source bloquée ?)'))), 'image/jpeg', q));
 const CM_TS = 512; // tuiles des cartes perso en double résolution (nettes sur écran Retina)
-async function composeTile(srcs, z, x, y, poly, withFeats, cache) {
-  const TS = CM_TS, c = document.createElement('canvas'); c.width = c.height = TS; const ctx = c.getContext('2d');
+// opt (impression) : TS taille en px, sty agrandissement des traits/textes vectoriels, zs zoom de style, labels:false (étiquettes du plan faites à part)
+async function composeTile(srcs, z, x, y, poly, withFeats, cache, opt = {}) {
+  const TS = opt.TS || CM_TS, sty = opt.sty || 1, c = document.createElement('canvas'); c.width = c.height = TS; const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, TS, TS); ctx.imageSmoothingQuality = 'high';
   let got = 0, want = 0;
   const ox = x * 256, oy = y * 256;
   const toPx = (lon, lat) => { const p = mercPx(lon, lat, z); return [p[0] - ox, p[1] - oy]; };
+  const toPxS = sty === 1 ? toPx : (lon, lat) => { const p = mercPx(lon, lat, z); return [(p[0] - ox) / sty, (p[1] - oy) / sty]; }, U = TS / 256 * sty;
   const bmOf = async (id, i, zt, tx, ty, hd = false) => {
     const key = `${id}:${i}/${zt}/${tx}/${ty}${hd ? '@hd' : ''}`; let bm = cache.get(key);
     if (bm === undefined) { bm = await tileBitmap(id, i, zt, tx, ty, hd).catch(() => null); cache.set(key, bm); if (cache.size > 400) cache.delete(cache.keys().next().value); }
@@ -3715,11 +3842,11 @@ async function composeTile(srcs, z, x, y, poly, withFeats, cache) {
   };
   for (const id of srcs) {
     const S = SOURCES[id];
-    if (S.mvt) { want++; ctx.save(); ctx.scale(TS / 256, TS / 256); if (await vplanDrawOn(ctx, z, x, y, toPx).catch(() => false)) got++; ctx.restore(); continue; }
+    if (S.mvt) { want++; ctx.save(); ctx.scale(TS / 256, TS / 256); if (await vplanDrawOn(ctx, z, x, y, toPx, { sty, zs: opt.zs, labels: opt.labels, seen: opt.seen }).catch(() => false)) got++; ctx.restore(); continue; }
     if (S.vector) {
-      ctx.save(); ctx.scale(TS / 256, TS / 256);
-      if (S.drawOn) { want++; if (await S.drawOn(ctx, z, x, y, toPx)) got++; }
-      else { const zv = Math.max(5, Math.min(11, z - 2)); want++; const t = await trqPreload(zv, x >> Math.max(0, z - zv), y >> Math.max(0, z - zv)); if (t.st === 'ok') got++; trqDrawOn(ctx, toPx, z, x, y, x, y); }
+      ctx.save(); ctx.scale(U, U);
+      if (S.drawOn) { want++; if (await S.drawOn(ctx, z, x, y, toPxS)) got++; }
+      else { const zv = Math.max(5, Math.min(11, z - 2)); want++; const t = await trqPreload(zv, x >> Math.max(0, z - zv), y >> Math.max(0, z - zv)); if (t.st === 'ok') got++; trqDrawOn(ctx, toPxS, z, x, y, x, y); }
       ctx.restore(); continue;
     }
     // services dynamiques (cadastre, géodésie) : une image 512 px rendue pour ce niveau, traits et textes plus marqués
@@ -3738,21 +3865,21 @@ async function composeTile(srcs, z, x, y, poly, withFeats, cache) {
       }
     }
   }
-  ctx.save(); ctx.scale(TS / 256, TS / 256);
-  if (srcs.includes('cadastre')) { try { await cadlDrawOn(ctx, z, x, y, toPx); } catch (e) { console.warn(e); } }
+  ctx.save(); ctx.scale(U, U);
+  if (srcs.includes('cadastre')) { try { await cadlDrawOn(ctx, z, x, y, toPxS); } catch (e) { console.warn(e); } }
   let edge = false;
   if (poly) {
     const n = 2 ** z; edge = !tileInsidePoly(x, y, n, poly);
     if (edge) {
       ctx.save(); ctx.globalCompositeOperation = 'destination-out';
-      ctx.beginPath(); ctx.rect(0, 0, 256, 256);
-      poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
+      ctx.beginPath(); ctx.rect(0, 0, 256 / sty, 256 / sty);
+      poly.forEach((p, i) => { const q = toPxS(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
       ctx.fill('evenodd'); ctx.restore();
     }
-    ctx.beginPath(); poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
+    ctx.beginPath(); poly.forEach((p, i) => { const q = toPxS(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
     ctx.lineWidth = 2; ctx.strokeStyle = '#1f2328'; ctx.stroke();
   }
-  if (withFeats) drawFeatsOn(ctx, toPx, 256, 256);
+  if (withFeats) drawFeatsOn(ctx, toPxS, 256 / sty, 256 / sty);
   ctx.restore();
   return { canvas: c, got, want, edge };
 }
@@ -3877,139 +4004,6 @@ async function openTileMap(m) {
   fitBounds(m.B);
   startGps();
 }
-// Export GeoPDF. Au-delà de ~36 Mpx, un seul PDF ne s'ouvre plus sur un téléphone (trop d'image à décoder) :
-// on propose alors des feuillets au détail maximal (+ un index), un PDF allégé, ou un seul PDF complet.
-async function exportTileMapPdf(m) { // PDF : carte de base toujours claire (impression)
-  vpForceLight = true; try { return await exportTileMapPdf0(m); } finally { vpForceLight = false; }
-}
-async function exportTileMapPdf0(m) {
-  if (m.vec && !m._z) { // choix du détail (le plan est redessiné à l'échelle choisie)
-    const lat = (m.B.s + m.B.n) / 2, opts = [];
-    for (let z = 18; z >= 12; z--) { const n = cmTiles(m.B, m.poly, z).length, res = 156543.034 * Math.cos(lat * D2R) / 2 ** z / 2;
-      opts.push([String(z), `${(res < 1 ? res.toFixed(2) : res.toFixed(1)).replace('.', ',')} m/pixel · ${n.toLocaleString('fr-CA')} tuiles à dessiner`]); }
-    const r = await form({ title: 'Détail du PDF', html: '<p class="hint">La carte de base est redessinée pour le PDF à l\'échelle choisie. Plus de détail = PDF plus gros et plus long à produire.</p>',
-      fields: [{ id: 'z', label: 'Détail', type: 'select', options: opts, value: '16' }], buttons: [{ label: 'Continuer', value: 'ok', cls: 'pri' }] });
-    if (!r) return; return exportTileMapPdf({ ...m, _z: +r.values.z, zmax: +r.values.z, zmin: 3 });
-  }
-  const vcache = new Map(), vsrcs = m.vec ? ['vplan', ...(m.srcs || [])] : null;
-  const sid = 'cm_' + m.id, TS = m.ts || 256, sc0 = TS / 256, BLOCK = 2048, LIGHT = window.__expLight || 36e6, SHEET = window.__expSheet || 6144;
-  const dims = (zz) => { const a = mercPx(m.B.w, m.B.n, zz).map(v => v * sc0), b = mercPx(m.B.e, m.B.s, zz).map(v => v * sc0); return [Math.ceil(b[0] - a[0]), Math.ceil(b[1] - a[1]), a]; };
-  const lat0 = (m.B.s + m.B.n) / 2, mppAt = (zz) => 156543.034 * Math.cos(lat0 * D2R) / 2 ** zz / sc0;
-  const fmtRes = (v) => (v < 1 ? v.toFixed(2) : v.toFixed(1)).replace('.', ',') + ' m/px';
-  const nf = (v) => v.toLocaleString('fr-CA').replace(/\s/g, '\u202f');
-  // Dessine une zone (en pixels du niveau zz, origine absolue ox,oy) à partir des tuiles stockées
-  const region = async (zz, ox, oy, bw, bh) => {
-    const c = document.createElement('canvas'); c.width = bw; c.height = bh; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, bw, bh);
-    for (let x = Math.floor(ox / TS); x <= Math.floor((ox + bw - 1) / TS); x++) for (let y = Math.floor(oy / TS); y <= Math.floor((oy + bh - 1) / TS); y++) {
-      if (vsrcs) { const t = await composeTile(vsrcs, zz, x, y, m.poly, m.withFeats, vcache); ctx.drawImage(t.canvas, x * TS - ox, y * TS - oy, TS, TS); t.canvas.width = 1; continue; }
-      const rec = await dbGet('tiles', `${sid}:0/${zz}/${x}/${y}`); if (!rec) continue;
-      const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, x * TS - ox, y * TS - oy, TS, TS); bm.close?.();
-    }
-    return c;
-  };
-  const z = m.zmax, [W, H, o] = dims(z);
-  // Taille estimée : 9 échantillons encodés comme dans le PDF, extrapolés à toute l'image
-  busy(true, 'Calcul de la taille…');
-  let bpp = 0.25;
-  try {
-    const S = Math.min(640, W, H); let sb = 0, sp = 0;
-    for (const fx of [1 / 6, 0.5, 5 / 6]) for (const fy of [1 / 6, 0.5, 5 / 6]) {
-      const X0 = Math.round(Math.max(0, Math.min(W - S, fx * W - S / 2))), Y0 = Math.round(Math.max(0, Math.min(H - S, fy * H - S / 2)));
-      const c = await region(z, o[0] + X0, o[1] + Y0, S, S); sb += (await toJpeg(c, 0.93)).size; sp += S * S; c.width = c.height = 1;
-    }
-    bpp = (sb / sp) * 1.02;
-  } catch {} finally { busy(false); }
-  const est = bpp * W * H + 30000, big = W * H > LIGHT * 1.15;
-  const nx = Math.ceil(W / SHEET), ny = Math.ceil(H / SHEET), sw = Math.ceil(W / nx), sh = Math.ceil(H / ny), ns = nx * ny;
-  let zr = z; while (zr > m.zmin && dims(zr)[0] * dims(zr)[1] > LIGHT) zr--;
-  const [Wr, Hr, orr] = dims(zr), estR = bpp * 1.3 * Wr * Hr + 30000;
-  const r = await form({ title: 'Exporter en GeoPDF',
-    buttons: big ? [
-      { label: `${ns} feuillets · détail max (≈ ${fmtMo(est / ns)} chacun)`, value: 'sheets', cls: 'pri', icon: 'frame' },
-      { label: `1 PDF allégé · ${fmtRes(mppAt(zr))} (≈ ${fmtMo(estR)})`, value: 'light', icon: 'doc' },
-      { label: `1 PDF complet (≈ ${fmtMo(est)})`, value: 'full', icon: 'doc' }]
-      : [{ label: 'Exporter', value: 'full', cls: 'pri', icon: 'share' }],
-    html: `<p class="hint" style="margin-top:0">${escapeHtml(m.name)}</p><dl class="expinfo">
-      <dt>Taille estimée</dt><dd class="big">≈ ${fmtMo(est)}</dd>
-      <dt>Détail (maximal)</dt><dd>${fmtRes(mppAt(z))}</dd>
-      <dt>Image</dt><dd>${nf(W)} × ${nf(H)} px</dd></dl>
-      ${big ? `<p class="hint">Un seul PDF de cette taille risque de ne pas s'ouvrir sur un téléphone. Les <b>feuillets</b> gardent tout le détail en ${ns} PDF plus légers (${nx} × ${ny}, plus un index), chacun géoréférencé.</p>` : ''}` });
-  if (!r) return;
-  // Travaux : liste de PDF à produire
-  const base = m.name.replace(/[^\p{L}\p{N} ._-]/gu, '_'), jobs = [];
-  if (r.action === 'sheets') {
-    // feuillets entièrement vides (hors du polygone) : ignorés
-    const hasTile = async (ox, oy, w, h) => { if (vsrcs) { const [lw, ln] = pxLonLat(ox / sc0, oy / sc0, z), [le, ls] = pxLonLat((ox + w) / sc0, (oy + h) / sc0, z); return rectHitsPoly({ w: lw, e: le, n: ln, s: ls }, m.poly); }
-      for (let x = Math.floor(ox / TS); x <= Math.floor((ox + w - 1) / TS); x++) for (let y = Math.floor(oy / TS); y <= Math.floor((oy + h - 1) / TS); y++) if (await dbGet('tiles', `${sid}:0/${z}/${x}/${y}`)) return true; return false; };
-    const empty = new Set();
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (!(await hasTile(o[0] + i * sw, o[1] + j * sh, Math.min(sw, W - i * sw), Math.min(sh, H - j * sh)))) empty.add(j * nx + i);
-    let zi = z; while (zi > m.zmin && Math.max(...dims(zi).slice(0, 2)) > 2048) zi--;
-    const [Wi, Hi, oi] = dims(zi), k = Wi / W;
-    jobs.push({ z: zi, o: oi, W: Wi, H: Hi, name: `${base} - index.pdf`, title: `${m.name} - index des feuillets`,
-      deco: (ctx, X0, Y0) => { // grille et étiquettes des feuillets
-        ctx.save(); ctx.translate(-X0, -Y0); ctx.lineWidth = 2; ctx.strokeStyle = '#d32f2f'; ctx.fillStyle = '#d32f2f';
-        ctx.font = `bold ${Math.max(14, Math.min(sw, sh) * k * 0.18)}px Helvetica, Arial, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-          if (empty.has(j * nx + i)) continue;
-          const x = i * sw * k, y = j * sh * k, w = Math.min(sw, W - i * sw) * k, h = Math.min(sh, H - j * sh) * k;
-          ctx.strokeRect(x, y, w, h); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,255,255,.85)'; const t = String.fromCharCode(65 + j) + (i + 1);
-          ctx.strokeText(t, x + w / 2, y + h / 2); ctx.fillText(t, x + w / 2, y + h / 2); ctx.lineWidth = 2; ctx.strokeStyle = '#d32f2f';
-        }
-        ctx.restore();
-      } });
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      if (empty.has(j * nx + i)) continue;
-      const t = String.fromCharCode(65 + j) + (i + 1);
-      jobs.push({ z, o: [o[0] + i * sw, o[1] + j * sh], W: Math.min(sw, W - i * sw), H: Math.min(sh, H - j * sh), name: `${base} - ${t}.pdf`, title: `${m.name} - feuillet ${t}` });
-    }
-  } else if (r.action === 'light') jobs.push({ z: zr, o: orr, W: Wr, H: Hr, name: `${base}.pdf`, title: m.name });
-  else jobs.push({ z, o, W, H, name: `${base}.pdf`, title: m.name });
-  const totB = jobs.reduce((t, j) => t + Math.ceil(j.W / BLOCK) * Math.ceil(j.H / BLOCK), 0);
-  const pg = progress('Export GeoPDF', `${m.name} · ≈ ${fmtMo(r.action === 'light' ? estR : est)}`);
-  let bi = 0, out = 0; const files = [];
-  try {
-    for (const [jn, j] of jobs.entries()) {
-      if (jobs.length > 1) pg.sub(`${j.title.replace(m.name + ' - ', '')} · PDF ${jn + 1} / ${jobs.length}`);
-      const dpi = Math.max(150, Math.ceil((Math.max(j.W, j.H) * 72) / 14000));
-      const doc = await PDFDocument.create();
-      const iw = (j.W * 72) / dpi, ih = (j.H * 72) / dpi, band = 44, mg = 18, pw = Math.max(iw + 2 * mg, 300), ph = ih + band + 2 * mg;
-      const page = doc.addPage([pw, ph]); const ix = (pw - iw) / 2, iy = mg + band;
-      for (let Y0 = 0; Y0 < j.H; Y0 += BLOCK) for (let X0 = 0; X0 < j.W; X0 += BLOCK) {
-        if (pg.cancelled) { pg.done(); toast('Export annulé'); return; }
-        const bw = Math.min(BLOCK, j.W - X0), bh = Math.min(BLOCK, j.H - Y0);
-        const c = await region(j.z, j.o[0] + X0, j.o[1] + Y0, bw, bh);
-        j.deco?.(c.getContext('2d'), X0, Y0);
-        const jpg = await (await toJpeg(c, 0.93)).arrayBuffer(); out += jpg.byteLength;
-        const img = await doc.embedJpg(jpg);
-        page.drawImage(img, { x: ix + (X0 * 72) / dpi, y: iy + ih - ((Y0 + bh) * 72) / dpi, width: (bw * 72) / dpi, height: (bh * 72) / dpi });
-        c.width = c.height = 1;
-        bi++; pg.set((bi / totB) * 0.95, `${fmtMo(out)} produits`);
-      }
-      page.drawRectangle({ x: ix, y: iy, width: iw, height: ih, borderColor: PDFLib.rgb(0.2, 0.2, 0.2), borderWidth: 0.6 });
-      const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica), fontB = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
-      const mPerPt = mppAt(j.z) * (dpi / 72), sc = Math.round(mPerPt / 0.000352778);
-      const safe = (t) => String(t).replace(/[^ -ÿ]/g, '');
-      page.drawText(safe(j.title), { x: mg, y: mg + 26, size: 12, font: fontB });
-      page.drawText(safe(`Échelle 1:${sc.toLocaleString('fr-CA').replace(/\s/g, ' ')} (impression à 100 %) · WGS 84 / Pseudo-Mercator (EPSG:3857) · ${new Date(m.added).toLocaleDateString('fr-CA')}`), { x: mg, y: mg + 13, size: 7.5, font });
-      page.drawText(safe('Sources : ' + (m.attr || '')), { x: mg, y: mg + 2, size: 6.5, font, color: PDFLib.rgb(0.35, 0.35, 0.35) });
-      const nice = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000].find(v => v / mPerPt > 60) || 50000;
-      const bl = nice / mPerPt, bx0 = pw - mg - bl, by0 = mg + 20;
-      page.drawRectangle({ x: bx0, y: by0, width: bl / 2, height: 4, color: PDFLib.rgb(0.1, 0.1, 0.1) });
-      page.drawRectangle({ x: bx0 + bl / 2, y: by0, width: bl / 2, height: 4, color: PDFLib.rgb(1, 1, 1), borderColor: PDFLib.rgb(0.1, 0.1, 0.1), borderWidth: 0.5 });
-      page.drawText(nice >= 1000 ? nice / 1000 + ' km' : nice + ' m', { x: bx0 + bl - 18, y: by0 + 7, size: 7, font });
-      const [lonL, latT] = pxLonLat(j.o[0] / sc0, j.o[1] / sc0, j.z), [lonR, latB] = pxLonLat((j.o[0] + j.W) / sc0, (j.o[1] + j.H) / sc0, j.z);
-      const cx = doc.context;
-      const gcs = cx.obj({ Type: 'PROJCS', EPSG: 3857, WKT: PDFLib.PDFString.of(WKT_3857) });
-      const measure = cx.obj({ Type: 'Measure', Subtype: 'GEO', Bounds: [0, 0, 0, 1, 1, 1, 1, 0], LPTS: [0, 0, 0, 1, 1, 1, 1, 0], GPTS: [latB, lonL, latT, lonL, latT, lonR, latB, lonR], GCS: gcs, PDU: ['M', 'SQM', 'DEG'] });
-      page.node.set(PDFName.of('VP'), cx.obj([cx.obj({ Type: 'Viewport', Name: PDFLib.PDFString.of('Carte'), BBox: [ix, iy, ix + iw, iy + ih], Measure: measure })]));
-      doc.setTitle(j.title); doc.setProducer('Groma');
-      pg.indet(`Finalisation du PDF ${jobs.length > 1 ? (jn + 1) + ' / ' + jobs.length : ''}…`);
-      files.push(new File([await doc.save()], j.name, { type: 'application/pdf' }));
-    }
-    const tot = files.reduce((t, f) => t + f.size, 0); pg.sub(m.name);
-    if (await pg.finish(files.length > 1 ? `${files.length} PDF prêts` : 'PDF prêt', `${fmtMo(tot)}${files.length > 1 ? ' au total' : ''}`, files.length > 1 ? 'Partager tout' : 'Partager')) shareFiles(files);
-  } catch (e) { pg.done(); toast('Export impossible : ' + e.message, 5000); }
-}
 // Partage de plusieurs fichiers d'un coup (feuille de partage), sinon téléchargements successifs
 async function shareFiles(files) {
   if (files.length === 1) return shareBlob(files[0].name, files[0]);
@@ -4035,6 +4029,419 @@ function drawFeatsOn(ctx, toPx, W, H) {
     drawSymbol(ctx, l.symbol, x, y, l.color, l.size);
     if (settings.labels) { const dy = l.symbol === 'pin' || l.symbol === 'flag' ? -16 : 4; ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.strokeText(f.name, x + 10, y + dy); ctx.fillStyle = '#111'; ctx.fillText(f.name, x + 10, y + dy); }
   }
+}
+// ============================================================ Impression : PDF soignés des cartes perso
+// Deux façons : format papier (Lettre, Tabloïd, A4, A3) à une échelle standard, ou taille libre (toute la zone, détail au choix,
+// feuillets si l'image est trop grosse). Mise en page : cadre gradué en degrés, cartouche (titre, échelle, nord), légende de ce qui
+// est réellement dessiné. Traits et textes gardent la même taille imprimée à toutes les échelles (1 px écran = 1/96 po).
+const PR_FMT = { letter: ['Lettre (8,5 × 11 po)', 612, 792], tabloid: ['Tabloïd (11 × 17 po)', 792, 1224], a4: ['A4', 595.28, 841.89], a3: ['A3', 841.89, 1190.55] };
+const PR_SCALES = [500, 1000, 2000, 2500, 5000, 7500, 10000, 15000, 20000, 25000, 30000, 40000, 50000, 75000, 100000, 125000, 150000, 200000, 250000, 300000, 400000, 500000, 750000, 1000000, 1500000, 2000000, 3000000, 5000000];
+const PR_DPI = 200, PR_M = 18, PR_T = 11, PR_IN = 0.0254; // résolution des cartes papier, marge, place des graduations (pt)
+const prNum = (v) => Math.round(v).toLocaleString('fr-CA').replace(/\s/g, ' ');
+const prScaleTxt = (s) => '1:' + prNum(s);
+const prZIdeal = (S, lat) => Math.log2((156543.034 * Math.cos(lat * D2R) * 96) / (S * PR_IN)); // zoom écran équivalent à l'échelle S
+const prImagery = (m) => !m.vec && ['esri', 'orthoqc'].includes(m.srcs?.[0]);
+
+// ---- Mise en page : la carte occupe presque toute la page ; bandeau discret en bas (titre · légende · échelle et nord)
+const prBand = (big, w = 0) => ({ h0: big ? 64 : 58, max: big ? 118 : 98, TW: (big ? 186 : 136) * (w > 700 ? 1.3 : 1), RW: big ? 132 : 106 });
+function prPaperLayout(fmt, ori, hb) {
+  const [, a, b] = PR_FMT[fmt], land = ori === 'land', pw = land ? b : a, ph = land ? a : b, big = fmt === 'tabloid' || fmt === 'a3', m = PR_M, t = PR_T, h = hb || prBand(big).h0;
+  return { pw, ph, big, frame: { x: m + t, y: m + h + 5 + t, w: pw - 2 * (m + t), h: ph - 2 * (m + t) - h - 5 }, panel: { x: m, y: m, w: pw - 2 * m, h } };
+}
+function prFit(B, fr) { // échelle à laquelle toute la zone entre dans le cadre
+  const a = mercM(B.w, B.s), b = mercM(B.e, B.n), k = Math.cos(((B.s + B.n) / 2) * D2R);
+  return Math.max(((b[0] - a[0]) * k) / ((fr.w / 72) * PR_IN), ((b[1] - a[1]) * k) / ((fr.h / 72) * PR_IN)) * 1.04;
+}
+function prPaperChoice(m, fmt, ori) { // orientation retenue, échelle « zone entière », échelles proposées
+  const oris = ori === 'auto' ? ['port', 'land'] : [ori];
+  let best = null; for (const o of oris) { const L = prPaperLayout(fmt, o), f = prFit(m.B, L.frame); if (!best || f < best.fit) best = { ori: o, L, fit: f }; }
+  const lat = (m.B.s + m.B.n) / 2, i0 = PR_SCALES.findIndex(s => s >= best.fit), iF = i0 < 0 ? PR_SCALES.length - 1 : i0, fitS = PR_SCALES[iF], opts = [];
+  for (let i = Math.max(0, iF - 3); i <= Math.min(PR_SCALES.length - 1, iF + 2); i++) {
+    const s = PR_SCALES[i], zI = prZIdeal(s, lat);
+    if (!m.vec && zI > m.zmax + 0.6) continue; // carte en images : pas plus détaillé que ce qu'elle contient
+    if (m.vec && zI > 18.5) continue;
+    opts.push([String(s), prScaleTxt(s) + (s === fitS ? ' · zone entière' : s < fitS ? ' · plus détaillé (zone en partie)' : ' · plus de contexte')]);
+  }
+  if (!opts.length) opts.push([String(fitS), prScaleTxt(fitS) + ' · zone entière']);
+  return { ...best, fitS, opts };
+}
+
+// ---- Paramètres de rendu d'une image (px) : zoom des tuiles, taille réelle d'une tuile, origine
+function prSpecPaper(m, L, S) {
+  const fr = L.frame, lat = (m.B.s + m.B.n) / 2, lon = (m.B.w + m.B.e) / 2, zI = prZIdeal(S, lat), W = Math.round((fr.w / 72) * PR_DPI), H = Math.round((fr.h / 72) * PR_DPI), u = PR_DPI / 96;
+  let sp;
+  if (m.vec) { const zi = Math.min(18, Math.max(3, Math.ceil(zI - 1e-6))), sty = 2 ** (zi - zI), TSf = (256 * u) / sty; sp = { vec: true, zi, sty, zs: zI, TS: Math.ceil(TSf), k: TSf / 256 }; }
+  else { const zi = Math.max(m.zmin, Math.min(m.zmax, Math.ceil(zI - 0.15))); sp = { vec: false, zi, k: 2 ** (zI - zi) * u, zs: zI }; }
+  const c = mercPx(lon, lat, sp.zi);
+  return { ...sp, ox: c[0] * sp.k - W / 2, oy: c[1] * sp.k - H / 2, W, H, dpi: PR_DPI, u };
+}
+function prSpecFree(m, z) { // toute la zone au niveau z (cartes vectorielles : traits comme à l'écran à ce zoom ; 2 px par px écran)
+  const k = m.vec ? 2 : (m.ts || 256) / 256, a = mercPx(m.B.w, m.B.n, z), b = mercPx(m.B.e, m.B.s, z);
+  return { vec: !!m.vec, zi: z, sty: 1, zs: z, TS: 512, k, ox: a[0] * k, oy: a[1] * k, W: Math.ceil((b[0] - a[0]) * k), H: Math.ceil((b[1] - a[1]) * k), dpi: 96 * k, u: k };
+}
+const prSub = (sp, X0, Y0, W, H) => ({ ...sp, ox: sp.ox + X0, oy: sp.oy + Y0, W, H });
+function prBounds(sp) { const [w, n] = pxLonLat(sp.ox / sp.k, sp.oy / sp.k, sp.zi), [e, s] = pxLonLat((sp.ox + sp.W) / sp.k, (sp.oy + sp.H) / sp.k, sp.zi); return { w, e, n, s }; }
+
+// ---- Rendu d'une partie de l'image (X0, Y0 en px depuis l'origine)
+async function prRender(m, sp, X0, Y0, bw, bh, cache, tick) {
+  const c = document.createElement('canvas'); c.width = bw; c.height = bh; const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, bw, bh); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  const ax = sp.ox + X0, ay = sp.oy + Y0, k = sp.k, T = 256 * k;
+  const toPx = (lon, lat) => { const p = mercPx(lon, lat, sp.zi); return [p[0] * k - ax, p[1] * k - ay]; };
+  const x0 = Math.floor(ax / T), x1 = Math.floor((ax + bw - 1) / T), y0 = Math.floor(ay / T), y1 = Math.floor((ay + bh - 1) / T);
+  const srcs = m.vec ? ['vplan', ...(m.srcs || [])] : null;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    tick?.();
+    const dx = x * T - ax, dy = y * T - ay;
+    if (srcs) { const t = await composeTile(srcs, sp.zi, x, y, null, false, cache, { TS: sp.TS, sty: sp.sty, zs: sp.zs, labels: false, seen: sp.seen }); ctx.drawImage(t.canvas, dx, dy, T + 0.6, T + 0.6); t.canvas.width = 1; }
+    else { const rec = await dbGet('tiles', `cm_${m.id}:0/${sp.zi}/${x}/${y}`); if (rec) { const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, dx, dy, T + 0.6, T + 0.6); bm.close?.(); } }
+  }
+  const u = sp.u;
+  if (srcs) { // étiquettes du plan : une seule passe pour toute l'image (pas de doublons aux joints)
+    const zd = Math.min(sp.zi, VP_MAXD), d0 = sp.zi - zd, set = new Map();
+    for (let x = x0 - 1; x <= x1 + 1; x++) for (let y = y0 - 1; y <= y1 + 1; y++) set.set(`${x >> d0}/${y >> d0}`, [x >> d0, y >> d0]);
+    await vplanLabelsOn(ctx, zd, [...set.values()], toPx, u, sp.zs, [4, 4, bw - 4, bh - 4], (m.srcs || []).includes('hydro') ? 'all' : false);
+  }
+  ctx.save(); ctx.scale(u, u); const tu = (lon, lat) => { const p = toPx(lon, lat); return [p[0] / u, p[1] / u]; };
+  const ring = m.poly || [[m.B.w, m.B.n], [m.B.e, m.B.n], [m.B.e, m.B.s], [m.B.w, m.B.s]];
+  const path = () => ring.forEach((p, i) => { const q = tu(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+  ctx.beginPath(); ctx.rect(-20, -20, bw / u + 40, bh / u + 40); path(); ctx.closePath(); ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fill('evenodd'); // hors zone : voile clair
+  if (m.poly) { ctx.beginPath(); path(); ctx.closePath(); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(31,35,40,.8)'; ctx.setLineDash([6, 3]); ctx.stroke(); ctx.setLineDash([]); }
+  if (m.vec && m.withFeats) drawFeatsOn(ctx, tu, bw / u, bh / u);
+  ctx.restore();
+  return c;
+}
+// Image complète d'une page, en blocs si elle est très grande ; renvoie la liste des JPEG placés
+async function prImages(m, sp, pg, base, span) {
+  const out = [], cache = new Map(), BL = sp.W * sp.H <= 16e6 && Math.max(sp.W, sp.H) <= 8192 ? Math.max(sp.W, sp.H) : 2048;
+  const T = 256 * sp.k, nT = Math.max(1, Math.ceil(sp.W / T + 1) * Math.ceil(sp.H / T + 1)); let n = 0;
+  for (let Y0 = 0; Y0 < sp.H; Y0 += BL) for (let X0 = 0; X0 < sp.W; X0 += BL) {
+    const bw = Math.min(BL, sp.W - X0), bh = Math.min(BL, sp.H - Y0);
+    const c = await prRender(m, sp, X0, Y0, bw, bh, cache, () => { if (pg.cancelled) throw new DOMException('Annulé', 'AbortError'); n++; pg.set(base + span * Math.min(0.97, n / nT), 'Dessin de la carte…'); });
+    sp.deco?.(c.getContext('2d'), X0, Y0);
+    out.push({ X0, Y0, bw, bh, jpg: await (await toJpeg(c, 0.92)).arrayBuffer() }); c.width = c.height = 1;
+  }
+  return out;
+}
+
+// ---- Légende : ce qui est réellement dessiné (plan, superpositions, mes éléments)
+const PR_SW = [26, 12]; // échantillon (pt)
+async function prSwatch(doc, draw) {
+  const K = 4, W = PR_SW[0] * K, H = PR_SW[1] * K, c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d');
+  draw(ctx, W, H, K * 0.75); // q : px par px écran (1 px écran = 0,75 pt)
+  return doc.embedPng(await (await toPng(c)).arrayBuffer());
+}
+const prLine = (ctx, W, H, w, col, dash, cap = 'round') => { ctx.beginPath(); ctx.moveTo(W * 0.06, H * 0.66); ctx.bezierCurveTo(W * 0.38, H * 0.82, W * 0.6, H * 0.18, W * 0.94, H * 0.36);
+  ctx.lineWidth = w; ctx.strokeStyle = col; ctx.setLineDash(dash || []); ctx.lineCap = cap; ctx.lineJoin = 'round'; ctx.stroke(); ctx.setLineDash([]); };
+const prBox = (ctx, W, H, q, fill, stroke, sw = 1) => { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(1, 1, W - 2, H - 2, 2.5 * q) : ctx.rect(1, 1, W - 2, H - 2); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.lineWidth = sw * q; ctx.strokeStyle = stroke; ctx.stroke(); } };
+const prPaper = (ctx, W, H, q) => prBox(ctx, W, H, q, '#f7f6f2', 'rgba(0,0,0,.12)', 0.8);
+let prArcLeg = new Map();
+async function prArcLegend(url) { // symboles d'un service ArcGIS (gardés pour le hors-ligne)
+  if (prArcLeg.has(url)) return prArcLeg.get(url);
+  let j = null; const k = 'legend:' + url;
+  try { const rec = await dbGet('tiles', k); if (rec) j = JSON.parse(await rec.blob.text()); } catch {}
+  if (!j && navigator.onLine) { try { const t = await fetchArcText(url + '/legend?f=json'); j = JSON.parse(t); if (j.layers) dbPut('tiles', { k, blob: textBlob(t), t: Date.now() }).catch(() => {}); } catch {} }
+  prArcLeg.set(url, j); return j;
+}
+async function prLegendItems(doc, m, sp, seenV, seenO, dry = false) {
+  const items = [], add = async (label, draw, head) => items.push({ label, head: !!head, img: draw && !dry ? await prSwatch(doc, draw) : null, sw: !!draw });
+  const baseItems = async () => { if (m.vec && seenV) for (const [k, l] of vpLegendKeys(seenV)) await add(l, (ctx, W, H, q) => vpLegendSwatch(ctx, k, W, H, q, seenV.zs ?? sp.zs)); };
+  const ovItems = async () => {
+  const ovs = m.vec ? (m.srcs || []) : (m.srcs || []).slice(1);
+  if (!m.vec && SOURCES[m.srcs?.[0]]) await add('Fond : ' + SOURCES[m.srcs[0]].name, null);
+  for (const id of ovs) {
+    const S = SOURCES[id]; if (!S) continue;
+    if (id === 'libre') await add('Territoire libre (approx.)', (ctx, W, H, q) => { prPaper(ctx, W, H, q); prBox(ctx, W, H, q, 'rgba(46,160,67,.25)', 'rgba(34,125,45,.85)', 1.8); });
+    else if (id === 'trq' && !seenO?.trq?.size) await add('Zec, réserve faunique, parc', (ctx, W, H, q) => { prPaper(ctx, W, H, q); ctx.globalAlpha = 0.12; prBox(ctx, W, H, q, '#6a1b9a'); ctx.globalAlpha = 1; prBox(ctx, W, H, q, null, '#6a1b9a', 2); });
+    else if (id === 'trq') { const ls = [...seenO.trq]; for (const l of ls) { const t = TRQ_TYPES[l]; if (t) await add(t[0], (ctx, W, H, q) => { prPaper(ctx, W, H, q); ctx.globalAlpha = 0.14; prBox(ctx, W, H, q, t[1]); ctx.globalAlpha = 1; prBox(ctx, W, H, q, null, t[1], 2); }); } }
+    else if (id === 'cadastre') await add('Lot (cadastre)', (ctx, W, H, q) => { prPaper(ctx, W, H, q); ctx.strokeStyle = '#c62828'; ctx.lineWidth = 1.1 * q; ctx.beginPath(); ctx.moveTo(W * 0.36, 2); ctx.lineTo(W * 0.4, H - 2); ctx.moveTo(W * 0.68, 2); ctx.lineTo(W * 0.64, H - 2); ctx.moveTo(2, H * 0.55); ctx.lineTo(W - 2, H * 0.48); ctx.stroke(); });
+    else if (id === 'moto' || id === 'quad') {
+      await add(id === 'moto' ? 'Motoneige (FCMQ)' : 'Quad (FQCQ)', null, true);
+      const dash = id === 'quad' ? (q) => [5 * q, 3 * q] : () => null;
+      for (const [lab, w, col] of [[id === 'moto' ? 'Trans-Québec' : 'Provincial', 3.2, 'rgb(0,77,168)'], ['Régional', 2, 'rgb(61,123,95)'], ['Local', 1.6, 'rgb(255,140,0)']])
+        await add(lab, (ctx, W, H, q) => { prPaper(ctx, W, H, q); prLine(ctx, W, H, (w + 1.6) * q * 1.33, 'rgba(255,255,255,.85)'); prLine(ctx, W, H, w * q * 1.33, col, dash(q), id === 'quad' ? 'butt' : 'round'); });
+    }
+    else if (id === 'geod') {
+      const j = await prArcLegend(GEOD_URL), seen = new Set(); let n = 0;
+      for (const L of j?.layers || []) for (const e of L.legend || []) { const lab = e.label || L.layerName; if (!e.imageData || seen.has(lab) || n >= 5) continue; seen.add(lab); n++;
+        if (dry) { items.push({ label: lab, sw: true }); continue; }
+        try { const img = await doc.embedPng(Uint8Array.from(atob(e.imageData), ch => ch.charCodeAt(0))); items.push({ label: lab, img, icon: true, sw: true }); } catch {} }
+      if (!n) await add('Point géodésique', (ctx, W, H, q) => { prPaper(ctx, W, H, q); ctx.beginPath(); ctx.moveTo(W / 2, H * 0.18); ctx.lineTo(W / 2 + 5 * q, H * 0.82); ctx.lineTo(W / 2 - 5 * q, H * 0.82); ctx.closePath(); ctx.fillStyle = '#2e7d32'; ctx.fill(); ctx.lineWidth = q; ctx.strokeStyle = '#fff'; ctx.stroke(); });
+    }
+    else if (id === 'hydro') { if (!seenO || seenO.hydro) await add('Toponyme (eau)', (ctx, W, H, q) => { prPaper(ctx, W, H, q); ctx.font = `italic 600 ${8.5 * q}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 2.4 * q; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.strokeText('Lac', W / 2, H / 2); ctx.fillStyle = 'rgba(25,86,160,.95)'; ctx.fillText('Lac', W / 2, H / 2); }); }
+    else if (id === 'bathy') { if (!seenO || seenO.bathy) await add('Isobathe (lac)', (ctx, W, H, q) => { prBox(ctx, W, H, q, VPC.water, VPC.shore); for (const [dy, maj] of [[0.32, true], [0.7, false]]) { ctx.beginPath(); ctx.moveTo(W * 0.08, H * dy); ctx.bezierCurveTo(W * 0.4, H * (dy + 0.2), W * 0.6, H * (dy - 0.2), W * 0.92, H * dy); ctx.lineWidth = (maj ? 1.4 : 0.9) * q; ctx.strokeStyle = maj ? 'rgba(13,71,161,.8)' : 'rgba(30,136,229,.6)'; ctx.stroke(); } }); }
+    else await add(S.name, (ctx, W, H, q) => { prPaper(ctx, W, H, q); prLine(ctx, W, H, 2 * q, S.zc || '#555'); });
+  }
+  };
+  const featItems = async () => {
+  // mes éléments (visibles dans le cadre)
+  if (m.withFeats) {
+    const B = prBounds(sp), inB = (f) => f.coords.some(p => p[0] >= B.w && p[0] <= B.e && p[1] >= B.s && p[1] <= B.n);
+    const groups = new Map();
+    for (const f of feats) { if (!featVisible(f) || !f.coords?.length || !inB(f)) continue; const l = styleOf(f), kd = kindOf(f);
+      const key = `${f.groupId || ''}|${kd}|${l.color}|${l.symbol || ''}|${l.width || ''}|${l.dash || ''}`; const g = groups.get(key); if (g) g.n++; else groups.set(key, { f, l, kd, n: 1 }); }
+    if (groups.size) {
+      await add('Mes éléments', null, true);
+      const KN = { point: 'Points', line: 'Lignes', polygon: 'Polygones', track: 'Traces' };
+      for (const { f, l, kd, n } of [...groups.values()].slice(0, 14)) {
+        const g = groupOf(f), multi = [...groups.values()].filter(v => (v.f.groupId || '') === (f.groupId || '')).length > 1;
+        const label = n === 1 && (multi || !g) ? f.name || KN[kd] : g ? g.name + (multi ? ` (${KN[kd].toLowerCase()})` : '') : KN[kd];
+        await add(label, (ctx, W, H, q) => { prPaper(ctx, W, H, q);
+          if (f.geom === 'point') drawSymbol(ctx, l.symbol, W / 2, l.symbol === 'pin' || l.symbol === 'flag' ? H * 0.86 : H / 2, l.color, q * 0.5 * (l.size || 1));
+          else if (f.geom === 'line') prLine(ctx, W, H, Math.min(H * 0.4, (l.width || 3) * q * 0.75), l.color, dashOf(l).map(v => v * q * 0.75));
+          else { ctx.globalAlpha = l.fill ?? 0.3; prBox(ctx, W, H, q, l.color); ctx.globalAlpha = 1; prBox(ctx, W, H, q, null, l.color, Math.min(2.5, (l.width || 2) * 0.6)); } });
+      }
+    }
+  }
+  };
+  await featItems(); await ovItems(); await baseItems(); // priorité : mes éléments, superpositions, puis le plan
+  return items;
+}
+
+// ---- Dessin PDF : textes sûrs (jeu de caractères des polices standard), retour à la ligne
+function prFonts(F) {
+  let cs = null; try { cs = new Set(F.r.getCharacterSet()); } catch {}
+  const rep = { '\u2032': "'", '\u2033': '"', '\u2019': "'", '\u2018': "'", '\u201c': '"', '\u201d': '"', '\u2013': '-', '\u2014': '-', '\u2248': '~', '\u202f': ' ', '\u2009': ' ', '\u2026': '...', '\u2212': '-' };
+  F.safe = (t) => [...String(t ?? '')].map(ch => rep[ch] ?? ch).join('').split('').filter(ch => (cs ? cs.has(ch.codePointAt(0)) : ch.charCodeAt(0) <= 255) || ch === ' ').join('');
+  F.wrap = (t, f, size, w, max = 3) => { const words = F.safe(t).split(/\s+/).filter(Boolean), lines = []; let cur = '';
+    for (const wd of words) { const tr = cur ? cur + ' ' + wd : wd; if (f.widthOfTextAtSize(tr, size) <= w || !cur) cur = tr; else { lines.push(cur); cur = wd; } }
+    if (cur) lines.push(cur); if (lines.length > max) { lines.length = max; let l = lines[max - 1]; while (l && f.widthOfTextAtSize(l + '...', size) > w) l = l.slice(0, -1); lines[max - 1] = l + '...'; } return lines; };
+  F.fit = (t, f, size, w) => { let s = F.safe(t); if (f.widthOfTextAtSize(s, size) <= w) return s; while (s && f.widthOfTextAtSize(s + '...', size) > w) s = s.slice(0, -1); return s + '...'; };
+  return F;
+}
+const PR_INK = () => PDFLib.rgb(0.11, 0.13, 0.15), PR_GREY = () => PDFLib.rgb(0.42, 0.45, 0.5), PR_RULE = () => PDFLib.rgb(0.78, 0.8, 0.83);
+function prDms(v, lat, step) {
+  const h = lat ? (v >= 0 ? 'N' : 'S') : v >= 0 ? 'E' : 'O'; const a = Math.abs(v) + 1e-9; let d = Math.floor(a), mi = Math.floor((a - d) * 60), s = Math.round(((a - d) * 60 - mi) * 60);
+  if (s === 60) { s = 0; mi++; } if (mi === 60) { mi = 0; d++; }
+  return step < 1 / 60 - 1e-9 ? `${d}°${String(mi).padStart(2, '0')}'${String(s).padStart(2, '0')}"${h}` : step < 1 ? `${d}°${String(mi).padStart(2, '0')}'${h}` : `${d}°${h}`;
+}
+// Cadre : image, grille (degrés), graduations et coordonnées, double filet
+function prFrame(page, F, fr, B, grid, light) {
+  const { rgb, degrees } = PDFLib, a = mercM(B.w, B.s), b = mercM(B.e, B.n);
+  const X = (lon) => fr.x + ((mercM(lon, B.s)[0] - a[0]) / (b[0] - a[0])) * fr.w, Y = (lat) => fr.y + ((mercM(B.w, lat)[1] - a[1]) / (b[1] - a[1])) * fr.h;
+  const span = Math.max(B.e - B.w, B.n - B.s), steps = [1 / 240, 1 / 120, 1 / 60, 2 / 60, 5 / 60, 10 / 60, 15 / 60, 0.5, 1, 2, 5, 10];
+  const want = Math.max(3, Math.round(Math.max(fr.w, fr.h) / 150)), step = steps.find(s => span / s <= want) || 10;
+  const lons = [], lats = []; for (let v = Math.ceil(B.w / step) * step; v <= B.e + 1e-9; v += step) lons.push(v); for (let v = Math.ceil(B.s / step) * step; v <= B.n + 1e-9; v += step) lats.push(v);
+  const ink = rgb(0.13, 0.14, 0.16);
+  for (const lon of lons) { const x = X(lon); if (x < fr.x + 2 || x > fr.x + fr.w - 2) continue;
+    if (grid) page.drawLine({ start: { x, y: fr.y }, end: { x, y: fr.y + fr.h }, thickness: 0.35, color: light ? rgb(1, 1, 1) : ink, opacity: light ? 0.55 : 0.28 });
+    for (const [y0, y1] of [[fr.y, fr.y - 3.5], [fr.y + fr.h, fr.y + fr.h + 3.5]]) page.drawLine({ start: { x, y: y0 }, end: { x, y: y1 }, thickness: 0.5, color: ink });
+    if (x < fr.x + 16 || x > fr.x + fr.w - 16) continue; const t = F.safe(prDms(lon, false, step)), w = F.r.widthOfTextAtSize(t, 5.8);
+    page.drawText(t, { x: x - w / 2, y: fr.y + fr.h + 5, size: 5.8, font: F.r, color: PR_GREY() }); page.drawText(t, { x: x - w / 2, y: fr.y - 9.5, size: 5.8, font: F.r, color: PR_GREY() }); }
+  for (const lat of lats) { const y = Y(lat); if (y < fr.y + 2 || y > fr.y + fr.h - 2) continue;
+    if (grid) page.drawLine({ start: { x: fr.x, y }, end: { x: fr.x + fr.w, y }, thickness: 0.35, color: light ? rgb(1, 1, 1) : ink, opacity: light ? 0.55 : 0.28 });
+    for (const [x0, x1] of [[fr.x, fr.x - 3.5], [fr.x + fr.w, fr.x + fr.w + 3.5]]) page.drawLine({ start: { x: x0, y }, end: { x: x1, y }, thickness: 0.5, color: ink });
+    if (y < fr.y + 16 || y > fr.y + fr.h - 16) continue; const t = F.safe(prDms(lat, true, step)), w = F.r.widthOfTextAtSize(t, 5.8);
+    page.drawText(t, { x: fr.x - 5, y: y - w / 2, size: 5.8, font: F.r, color: PR_GREY(), rotate: degrees(90) }); page.drawText(t, { x: fr.x + fr.w + 9.5, y: y - w / 2, size: 5.8, font: F.r, color: PR_GREY(), rotate: degrees(90) }); }
+  page.drawRectangle({ x: fr.x, y: fr.y, width: fr.w, height: fr.h, borderColor: ink, borderWidth: 0.9 });
+  page.drawRectangle({ x: fr.x - PR_T + 1.5, y: fr.y - PR_T + 1.5, width: fr.w + 2 * PR_T - 3, height: fr.h + 2 * PR_T - 3, borderColor: rgb(0.55, 0.57, 0.6), borderWidth: 0.4 });
+}
+function prNorth(page, x, y, h) { // flèche du nord (pointe en haut à x,y), moitié pleine / moitié claire
+  const { rgb } = PDFLib, w = h * 0.36;
+  page.drawSvgPath(`M 0 0 L ${-w / 2} ${h} L 0 ${h * 0.78} Z`, { x, y, color: rgb(0.11, 0.13, 0.15) });
+  page.drawSvgPath(`M 0 0 L ${w / 2} ${h} L 0 ${h * 0.78} Z`, { x, y, color: rgb(1, 1, 1), borderColor: rgb(0.11, 0.13, 0.15), borderWidth: 0.6 });
+}
+function prScaleBar(page, F, x, y, maxW, mPerPt) { // barre graphique à 4 segments ; renvoie sa largeur
+  const { rgb } = PDFLib, nice = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000, 200000, 250000, 500000];
+  let L = nice[0]; for (const v of nice) if (v / mPerPt <= maxW) L = v;
+  const w = L / mPerPt, seg = w / 4, fmt = (v) => (L >= 2000 ? (v / 1000).toLocaleString('fr-CA') : prNum(v)), unit = L >= 2000 ? 'km' : 'm';
+  for (let i = 0; i < 4; i++) page.drawRectangle({ x: x + i * seg, y, width: seg, height: 3.6, color: i % 2 ? rgb(1, 1, 1) : rgb(0.11, 0.13, 0.15), borderColor: rgb(0.11, 0.13, 0.15), borderWidth: 0.5 });
+  for (const [v, xx] of [[0, x], [L / 2, x + w / 2], [L, x + w]]) { const t = F.safe(fmt(v) + (v === L ? ' ' + unit : '')), tw = F.r.widthOfTextAtSize(t, 6.2); page.drawText(t, { x: v === L ? xx - tw / 2 + (unit.length * 1.6) : xx - tw / 2, y: y - 8.5, size: 6.2, font: F.r, color: PR_INK() }); }
+  return w;
+}
+// Légende du bandeau : colonnes remplies de haut en bas, taille la plus lisible qui tient
+const PR_LT = [{ rh: 9.4, ts: 6.1, sw: 16, sh: 7.2, cw: 94 }, { rh: 8.5, ts: 5.6, sw: 14.5, sh: 6.6, cw: 84 }];
+const prCells = (items, rows) => { const c = []; for (const it of items) { if (it.head && c.length % rows === rows - 1) c.push(null); c.push(it); } return c; };
+function prLegendFit(items, w, h) {
+  for (const t of PR_LT) { const nc = Math.max(1, Math.floor((w + 8) / (t.cw + 8))), rows = Math.max(1, Math.floor(h / t.rh));
+    if (prCells(items, rows).length <= rows * nc) { let r = rows; while (r > 1 && prCells(items, r - 1).length <= (r - 1) * nc) r--; return { t, nc, rows: r, ok: true }; } }
+  const t = PR_LT[PR_LT.length - 1]; return { t, nc: Math.max(1, Math.floor((w + 8) / (t.cw + 8))), rows: Math.max(1, Math.floor(h / t.rh)), ok: false };
+}
+function prLegendDraw(page, F, items, x, yTop, w, h) {
+  if (!items.length) return;
+  const { t, nc, rows } = prLegendFit(items, w, h), cap = rows * nc;
+  let list = items, cells = prCells(list, rows);
+  if (cells.length > cap) { while (list.length && prCells(list, rows).length > cap - 1) list = list.slice(0, -1); cells = prCells(list, rows); cells.push({ label: `+ ${items.length - list.length} autres`, more: true }); }
+  const cw = (w - (nc - 1) * 8) / nc;
+  cells.forEach((it, i) => { if (!it) return;
+    const col = Math.floor(i / rows), row = i % rows, cx = x + col * (cw + 8), cy = yTop - row * t.rh - t.rh / 2;
+    if (it.head) { page.drawText(F.fit(it.label, F.b, t.ts, cw), { x: cx, y: cy - t.ts * 0.33, size: t.ts, font: F.b, color: PR_INK() }); return; }
+    let tx = cx;
+    if (it.img) { const iw = it.icon ? Math.min(t.sh * (it.img.width / it.img.height), t.sw) : t.sw, ih = it.icon ? iw * (it.img.height / it.img.width) : t.sh;
+      page.drawImage(it.img, { x: cx + (t.sw - iw) / 2, y: cy - ih / 2, width: iw, height: ih }); tx = cx + t.sw + 4; }
+    page.drawText(F.fit(it.label, it.more ? F.i : F.r, t.ts, cw - (tx - cx)), { x: tx, y: cy - t.ts * 0.34, size: t.ts, font: it.more ? F.i : F.r, color: it.more ? PR_GREY() : PR_INK() });
+  });
+}
+// Sources regroupées (le Gouvernement du Québec une seule fois)
+function prSources(attr) {
+  const qc = [], other = [], seen = new Set();
+  for (const p of String(attr || '').split(' · ').map(x => x.trim()).filter(Boolean)) {
+    const k = p.toLowerCase(); if (seen.has(k)) continue; seen.add(k);
+    const mm = p.match(/^(.*?)\s*©\s*Gouvernement du Québec(\s*\(CC BY 4\.0\))?\s*$/i);
+    if (mm) { const t = mm[1].trim(); if (t && !qc.some(q => q.toLowerCase() === t.toLowerCase())) qc.push(t.charAt(0).toLowerCase() + t.slice(1)); } else other.push(p);
+  }
+  return [...other, ...(qc.length ? [`© Gouvernement du Québec (CC BY 4.0) : ${qc.join(', ')}`] : [])].join(' · ');
+}
+const PR_SRC = 11; // pied du bandeau : sources
+const prLegendBox = (P, big) => { const B = prBand(big, P.w); return { x: P.x + B.TW + 12, w: P.w - B.TW - B.RW - 24, h: P.h - PR_SRC - 5 }; };
+function prBandH(items, pw, big) { // hauteur du bandeau pour la légende prévue (bornée : la carte garde la place)
+  const B = prBand(big, pw - 2 * PR_M); if (!items.length) return B.h0;
+  const lb = prLegendBox({ x: 0, w: pw - 2 * PR_M, h: 0 }, big);
+  for (const t of PR_LT) { const nc = Math.max(1, Math.floor((lb.w + 8) / (t.cw + 8))); for (let rows = 1; rows < 30; rows++) if (prCells(items, rows).length <= rows * nc) {
+    const h = rows * t.rh + PR_SRC + 7; if (h <= B.max) return Math.max(B.h0, Math.ceil(h)); break; } }
+  return B.max;
+}
+function prPanel(page, F, P, info) {
+  const { rgb } = PDFLib, top = P.y + P.h, big = info.big, B = prBand(big, P.w), rule = (x0, y0, x1, y1, w = 0.35) => page.drawLine({ start: { x: x0, y: y0 }, end: { x: x1, y: y1 }, thickness: w, color: PR_RULE() });
+  // titre
+  let ts = big ? 13.5 : 11.5, tl = F.wrap(info.title, F.b, ts, B.TW - 8, 2); if (tl.length > 1) { ts *= 0.9; tl = F.wrap(info.title, F.b, ts, B.TW - 8, 2); }
+  page.drawRectangle({ x: P.x, y: top - ts - 2 - (tl.length - 1) * ts * 1.1, width: 2, height: ts + 2 + (tl.length - 1) * ts * 1.1, color: rgb(0.11, 0.13, 0.15) });
+  let y = top - ts + 0.5; tl.forEach((l, i) => page.drawText(l, { x: P.x + 7, y: y - i * ts * 1.1, size: ts, font: F.b, color: PR_INK() })); y -= (tl.length - 1) * ts * 1.1 + 10;
+  for (const s of info.sub) for (const l of F.wrap(s, F.r, 6, B.TW - 8, 2)) { page.drawText(l, { x: P.x + 7, y, size: 6, font: F.r, color: PR_GREY() }); y -= 7.6; }
+  // légende
+  const lb = prLegendBox(P, big);
+  if (info.legend.length) { rule(lb.x - 6, top, lb.x - 6, P.y + PR_SRC + 1); prLegendDraw(page, F, info.legend, lb.x, top + 1, lb.w, lb.h); }
+  // échelle et nord
+  const rx = P.x + P.w - B.RW; rule(rx - 6, top, rx - 6, P.y + PR_SRC + 1);
+  page.drawText(F.safe(info.scaleTxt), { x: rx, y: top - 8, size: big ? 9 : 8, font: F.b, color: PR_INK() });
+  prScaleBar(page, F, rx, top - 20, B.RW - 26, info.mPerPt);
+  let yy = top - 37; for (const l of F.wrap(info.crs, F.r, 4.9, B.RW - 4, 3)) { page.drawText(l, { x: rx, y: yy, size: 4.9, font: F.r, color: PR_GREY() }); yy -= 6; }
+  prNorth(page, P.x + P.w - 6, top - 9, 16); page.drawText('N', { x: P.x + P.w - 8.4, y: top - 6.8, size: 6.4, font: F.b, color: PR_INK() });
+  // pied : sources et crédit
+  rule(P.x, P.y + PR_SRC - 1.5, P.x + P.w, P.y + PR_SRC - 1.5, 0.3);
+  const cr = F.safe(info.credit), crw = F.b.widthOfTextAtSize(cr, 4.9);
+  const src = F.wrap('Sources : ' + prSources(info.sources), F.r, 4.6, P.w - crw - 14, 2);
+  src.forEach((l, i) => page.drawText(l, { x: P.x, y: P.y + 5.2 * (src.length - 1 - i) + (src.length === 1 ? 2 : 0), size: 4.6, font: F.r, color: PR_GREY() }));
+  page.drawText(cr, { x: P.x + P.w - crw, y: P.y + 2, size: 4.9, font: F.b, color: PR_GREY() });
+}
+// Une page complète : image(s), cadre, cartouche, géoréférencement (GeoPDF)
+async function prPage(doc, F, m, sp, L, imgs, info) {
+  const page = doc.addPage([L.pw, L.ph]), fr = L.frame, sx = fr.w / sp.W, sy = fr.h / sp.H;
+  for (const b of imgs) { const img = await doc.embedJpg(b.jpg); page.drawImage(img, { x: fr.x + b.X0 * sx, y: fr.y + fr.h - (b.Y0 + b.bh) * sy, width: b.bw * sx, height: b.bh * sy }); }
+  const B = prBounds(sp);
+  prFrame(page, F, fr, B, info.grid, prImagery(m));
+  prPanel(page, F, L.panel, { ...info, big: L.big });
+  const cx = doc.context, gcs = cx.obj({ Type: 'PROJCS', EPSG: 3857, WKT: PDFLib.PDFString.of(WKT_3857) });
+  const measure = cx.obj({ Type: 'Measure', Subtype: 'GEO', Bounds: [0, 0, 0, 1, 1, 1, 1, 0], LPTS: [0, 0, 0, 1, 1, 1, 1, 0], GPTS: [B.s, B.w, B.n, B.w, B.n, B.e, B.s, B.e], GCS: gcs, PDU: ['M', 'SQM', 'DEG'] });
+  page.node.set(PDFName.of('VP'), cx.obj([cx.obj({ Type: 'Viewport', Name: PDFLib.PDFString.of('Carte'), BBox: [fr.x, fr.y, fr.x + fr.w, fr.y + fr.h], Measure: measure })]));
+  return page;
+}
+function prFreeLayout(sp, hb) { // taille libre : la page suit l'image
+  const iw = (sp.W * 72) / sp.dpi, ih = (sp.H * 72) / sp.dpi, big = iw > 900, h = hb || prBand(big).h0, m = PR_M, t = PR_T, pw = Math.max(iw, 560) + 2 * (m + t);
+  return { pw, ph: ih + 2 * (m + t) + h + 5, big, frame: { x: (pw - iw) / 2, y: m + h + 5 + t, w: iw, h: ih }, panel: { x: m, y: m, w: pw - 2 * m, h } };
+}
+
+async function prPrescan(m, sp) {
+  const seen = { tiles: new Set(), aqr: new Set(), iv: 0, relief: true, zs: sp.zs };
+  if (!m.vec) return seen;
+  const zd = Math.min(sp.zi, VP_MAXD), d0 = sp.zi - zd, T = 256 * sp.k, set = new Map();
+  for (let x = Math.floor(sp.ox / T); x <= Math.floor((sp.ox + sp.W) / T); x++) for (let y = Math.floor(sp.oy / T); y <= Math.floor((sp.oy + sp.H) / T); y++) set.set(`${x >> d0}/${y >> d0}`, [x >> d0, y >> d0]);
+  for (const [x, y] of [...set.values()].slice(0, 300)) { const r = await vpFind(zd, x, y); if (!r) continue; seen.tiles.add(r.t); if (sp.zs >= 11) { const a = await aqfFor(r).catch(() => null); if (a) for (const f of a) seen.aqr.add(f.c); } }
+  seen.iv = vpInterval(sp.zs) || 0; return seen;
+}
+// ---- Export (dialogue, rendu, partage)
+async function exportTileMapPdf(m) { // PDF : carte de base toujours claire (impression)
+  vpForceLight = true; try { return await exportTileMapPdf0(m); } finally { vpForceLight = false; prSeen = null; }
+}
+async function exportTileMapPdf0(m) {
+  const lat0 = (m.B.s + m.B.n) / 2, fmtRes = (v) => (v < 1 ? v.toFixed(2) : v.toFixed(1)).replace('.', ',') + ' m/px';
+  const zOpts = []; if (m.vec) for (let z = 18; z >= 11; z--) { const n = cmTiles(m.B, m.poly, z).length, res = 156543.034 * Math.cos(lat0 * D2R) / 2 ** z / 2;
+    zOpts.push([String(z), `${(res < 1 ? res.toFixed(2) : res.toFixed(1)).replace('.', ',')} m/pixel · ≈ ${prScaleTxt(156543.034 * Math.cos(lat0 * D2R) / 2 ** z * 96 / PR_IN)} · ${n.toLocaleString('fr-CA')} tuiles`]); }
+  const prefs = settings.prPdf || {};
+  const r = await form({ title: 'Exporter en PDF',
+    html: '<p class="hint" style="margin-top:0">Carte prête à imprimer : cadre gradué, échelle, nord et légende de ce qui est affiché. Le PDF est géoréférencé (utilisable dans Avenza et les logiciels SIG).</p><div id="prSum" class="prsum"></div>',
+    fields: [
+      { id: 'title', label: 'Titre', value: m.name },
+      { id: 'fmt', label: 'Format', type: 'select', value: prefs.fmt || 'letter', options: [...Object.entries(PR_FMT).map(([k, v]) => [k, v[0]]), ['free', 'Taille libre : toute la zone, détail au choix']] },
+      { id: 'ori', label: 'Orientation', type: 'seg', value: prefs.ori || 'auto', options: [['auto', 'Auto'], ['port', 'Portrait'], ['land', 'Paysage']] },
+      { id: 'scale', label: 'Échelle', type: 'select', options: [['', '…']], value: '' },
+      ...(m.vec ? [{ id: 'z', label: 'Détail', type: 'select', options: zOpts, value: String(prefs.z || 16) }] : []),
+      { id: 'legend', label: 'Légende', type: 'check', value: prefs.legend !== false },
+      { id: 'grid', label: 'Grille de coordonnées (degrés)', type: 'check', value: prefs.grid !== false }],
+    onChange: (v, body) => {
+      const paper = v.fmt !== 'free', show = (id, on) => { const w = body.querySelector(`[data-id=${id}]`); if (w) w.style.display = on ? '' : 'none'; };
+      show('ori', paper); show('scale', paper); show('z', !paper);
+      const sum = body.querySelector('#prSum');
+      if (paper) {
+        const ch = prPaperChoice(m, v.fmt, v.ori), sel = body.querySelector('[data-id=scale] select'), key = v.fmt + v.ori;
+        if (sel.dataset.k !== key) { const old = sel.value; sel.innerHTML = ''; for (const [val, lab] of ch.opts) { const o = document.createElement('option'); o.value = val; o.textContent = lab; sel.appendChild(o); }
+          sel.value = ch.opts.some(o => o[0] === old) ? old : String(ch.fitS); if (!sel.value) sel.value = ch.opts[0][0]; sel.dataset.k = key; }
+        const S = +sel.value, L = ch.L, sp = prSpecPaper(m, L, S);
+        sum.innerHTML = `<b>${escapeHtml(PR_FMT[v.fmt][0])} · ${ch.ori === 'land' ? 'paysage' : 'portrait'}</b> · carte de ${Math.round(L.frame.w / 72 * 25.4)} × ${Math.round(L.frame.h / 72 * 25.4)} mm<br>${prScaleTxt(S)} : 1 cm = ${fmtDist(S / 100)} · ${PR_DPI} ppp · ≈ ${fmtMo(sp.W * sp.H * 0.3 + 150000)}`;
+      } else {
+        const z = m.vec ? +v.z : m.zmax, sp = prSpecFree(m, z);
+        sum.innerHTML = `<b>Toute la zone</b> · ${fmtRes(156543.034 * Math.cos(lat0 * D2R) / 2 ** z / sp.k)} · ${prNum(sp.W)} × ${prNum(sp.H)} px<br>Échelle à l'impression ≈ ${prScaleTxt(156543.034 * Math.cos(lat0 * D2R) / 2 ** z / sp.k * sp.dpi / PR_IN)}`;
+      }
+    },
+    buttons: [{ label: 'Continuer', value: 'ok', cls: 'pri', icon: 'doc' }] });
+  if (!r) return;
+  const v = r.values; settings.prPdf = { fmt: v.fmt, ori: v.ori, z: +v.z || prefs.z, legend: v.legend, grid: v.grid }; saveSettings();
+  const title = (v.title || m.name).trim() || m.name, base = title.replace(/[^\p{L}\p{N} ._-]/gu, '_').trim() || 'carte';
+  const date = new Date().toLocaleDateString('fr-CA', { day: 'numeric', month: 'long', year: 'numeric' });
+  const area = m.poly ? polyArea(m.poly) : null;
+  const common = { title, grid: v.grid, sources: m.attr || '', credit: 'Groma · ' + new Date().toLocaleDateString('fr-CA'),
+    crs: 'Web Mercator (WGS 84) · grille en degrés', sub0: [`Imprimée le ${date}`, area ? `Zone de ${area >= 1e6 ? (area / 1e6).toFixed(area >= 1e7 ? 1 : 2).replace('.', ',') + ' km²' : fmtArea(area)}` : ''].filter(Boolean) };
+  const jobs = [], mdoc = await PDFDocument.create();
+  const MF = prFonts({ r: await mdoc.embedFont(PDFLib.StandardFonts.Helvetica), b: await mdoc.embedFont(PDFLib.StandardFonts.HelveticaBold), i: await mdoc.embedFont(PDFLib.StandardFonts.HelveticaOblique) });
+  if (v.fmt !== 'free') {
+    const ch = prPaperChoice(m, v.fmt, v.ori); let S = +v.scale || ch.fitS, L = ch.L;
+    if (v.legend) { // bandeau à la hauteur de la légende prévue, dans une limite (la zone entière reste entière)
+      busy(true, 'Préparation de la légende…');
+      try { const sp0 = prSpecPaper(m, L, S), dry = await prLegendItems(null, m, sp0, await prPrescan(m, sp0), null, true);
+        const hp = prBandH(dry, L.pw, L.big);
+        if (hp > L.panel.h + 1) { const L2 = prPaperLayout(v.fmt, ch.ori, hp); if (S === ch.fitS) { const f2 = prFit(m.B, L2.frame); S = PR_SCALES.find(x => x >= f2) || S; } L = L2; }
+      } finally { busy(false); }
+    }
+    jobs.push({ sp: prSpecPaper(m, L, S), L, name: `${base}.pdf`, sub: common.sub0, S });
+  } else {
+    // taille libre : même logique qu'avant (feuillets si l'image est trop grosse pour un téléphone)
+    const z = m.vec ? +v.z : m.zmax, sp = prSpecFree(m, z), LIGHT = window.__expLight || 36e6, SHEET = window.__expSheet || 6144;
+    const big = sp.W * sp.H > LIGHT * 1.15, nx = Math.ceil(sp.W / SHEET), ny = Math.ceil(sp.H / SHEET), sw = Math.ceil(sp.W / nx), sh = Math.ceil(sp.H / ny);
+    let zr = z; while (zr > (m.vec ? 8 : m.zmin) && (() => { const s = prSpecFree(m, zr); return s.W * s.H > LIGHT; })()) zr--;
+    let mode = 'full';
+    if (big) {
+      const est = sp.W * sp.H * 0.3, ns = nx * ny, spr = prSpecFree(m, zr);
+      const rr = await form({ title: 'Image très grande', html: `<p class="hint">Toute la zone à ce détail fait ${prNum(sp.W)} × ${prNum(sp.H)} px (≈ ${fmtMo(est)}) : un seul PDF de cette taille risque de ne pas s'ouvrir sur un téléphone.</p>`,
+        buttons: [{ label: `${ns} feuillets au détail choisi (+ un index)`, value: 'sheets', cls: 'pri', icon: 'frame' }, { label: `1 PDF allégé · ${fmtRes(156543.034 * Math.cos(lat0 * D2R) / 2 ** zr / spr.k)}`, value: 'light', icon: 'doc' }, { label: '1 PDF complet quand même', value: 'full', icon: 'doc' }] });
+      if (!rr) return; mode = rr.action;
+    }
+    if (mode === 'light') { const s2 = prSpecFree(m, zr); jobs.push({ sp: s2, name: `${base}.pdf`, sub: common.sub0 }); }
+    else if (mode === 'sheets') {
+      let zi = z; while (zi > 3 && (() => { const s = prSpecFree(m, zi); return Math.max(s.W, s.H) > 2400; })()) zi--;
+      const spi = prSpecFree(m, zi), kk = spi.W / sp.W, cells = [];
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const X0 = i * sw, Y0 = j * sh, W = Math.min(sw, sp.W - X0), H = Math.min(sh, sp.H - Y0), s2 = prSub(sp, X0, Y0, W, H), b2 = prBounds(s2);
+        if (m.poly && !rectHitsPoly(b2, m.poly)) continue; cells.push({ t: String.fromCharCode(65 + j) + (i + 1), X0, Y0, W, H, s2 });
+      }
+      spi.deco = (ctx, X0, Y0) => { ctx.save(); ctx.translate(-X0, -Y0); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        for (const c of cells) { const x = c.X0 * kk, y = c.Y0 * kk, w = c.W * kk, h = c.H * kk; ctx.lineWidth = 2.5; ctx.strokeStyle = '#c62828'; ctx.strokeRect(x, y, w, h);
+          ctx.font = `bold ${Math.max(16, Math.min(w, h) * 0.2)}px Helvetica, Arial, sans-serif`; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.strokeText(c.t, x + w / 2, y + h / 2); ctx.fillStyle = '#c62828'; ctx.fillText(c.t, x + w / 2, y + h / 2); }
+        ctx.restore(); };
+      jobs.push({ sp: spi, name: `${base} - index.pdf`, sub: [`Index des ${cells.length} feuillets`, ...common.sub0] });
+      for (const c of cells) jobs.push({ sp: c.s2, name: `${base} - ${c.t}.pdf`, sub: [`Feuillet ${c.t} (voir l'index)`, ...common.sub0], tt: `${title} · ${c.t}` });
+    } else jobs.push({ sp, name: `${base}.pdf`, sub: common.sub0 });
+  }
+  const pg = progress('Export PDF', `${title}${jobs.length > 1 ? ` · ${jobs.length} PDF` : ''}`, 'doc'); const files = [];
+  try {
+    for (const [jn, j] of jobs.entries()) {
+      if (jobs.length > 1) pg.sub(`${j.name.replace(/\.pdf$/, '')} · PDF ${jn + 1} / ${jobs.length}`);
+      const seenV = { tiles: new Set(), aqr: new Set(), iv: 0, relief: false, zs: j.sp.zs }, seenO = { trq: new Set(), hydro: false, bathy: false }; j.sp.seen = seenV; prSeen = seenO;
+      const imgs = await prImages(m, j.sp, pg, jn / jobs.length, 0.9 / jobs.length); prSeen = null;
+      pg.indet(`Mise en page${jobs.length > 1 ? ` ${jn + 1} / ${jobs.length}` : ''}…`);
+      const doc = await PDFDocument.create();
+      const F = prFonts({ r: await doc.embedFont(PDFLib.StandardFonts.Helvetica), b: await doc.embedFont(PDFLib.StandardFonts.HelveticaBold), i: await doc.embedFont(PDFLib.StandardFonts.HelveticaOblique) });
+      const legend = v.legend ? await prLegendItems(doc, m, j.sp, seenV, seenO) : [];
+      if (!j.L) { const L0 = prFreeLayout(j.sp); j.L = prFreeLayout(j.sp, prBandH(legend, L0.pw, L0.big)); }
+      const bb = prBounds(j.sp), mPerPt = ((156543.034 * Math.cos(((bb.n + bb.s) / 2) * D2R)) / 2 ** j.sp.zi / j.sp.k) * (j.sp.W / j.L.frame.w); // m au sol par point
+      const S = j.S || Math.round((mPerPt * 72) / PR_IN);
+      await prPage(doc, F, m, j.sp, j.L, imgs, { ...common, title: j.tt || title, sub: j.sub, legend, mPerPt, scaleTxt: `Échelle ${prScaleTxt(S)}`, crs: common.crs + ' · imprimer à 100 %' });
+      doc.setTitle(j.tt || title); doc.setProducer('Groma'); doc.setCreator('Groma');
+      files.push(new File([await doc.save()], j.name, { type: 'application/pdf' }));
+    }
+    const tot = files.reduce((t, f) => t + f.size, 0); pg.sub(title);
+    if (window.__prOut) window.__prOut(files); // (tests)
+    if (await pg.finish(files.length > 1 ? `${files.length} PDF prêts` : 'PDF prêt', `${fmtMo(tot)}${files.length > 1 ? ' au total' : ''}`, files.length > 1 ? 'Partager tout' : 'Partager')) shareFiles(files);
+  } catch (e) { pg.done(); if (e.name === 'AbortError') toast('Export annulé'); else { console.error(e); toast('Export impossible : ' + e.message, 5000); } }
 }
 
 // ============================================================ Catalogue de cartes à télécharger

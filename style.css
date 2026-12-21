@@ -325,3 +325,27 @@ input.sw:checked::after{transform:translateX(20px)}
 .bmode>span{font-size:13px;font-weight:600;flex:0 0 auto;max-width:42%;line-height:1.2}
 .bmode .segc{flex:1}
 .bmode .segc button{padding:7px 2px;font-size:13px}
+
+/* Cartes et hors ligne */
+.tools-left{left:10px;right:auto}
+.tabs .stitle{flex:1;font-weight:700;font-size:16px;padding:8px 2px;align-self:center}
+.msec{padding:6px 0 14px;border-bottom:1px solid var(--line)}
+.msec:last-child{border-bottom:0}
+.mhead{display:flex;gap:12px;align-items:flex-start;margin:10px 0 10px}
+.mhead>svg.i{flex:0 0 auto;width:34px;height:34px;padding:7px;border-radius:10px;background:var(--accbg);color:var(--acc);box-sizing:border-box}
+.mhead b{display:block;font-size:15.5px}
+.mhead small{display:block;color:var(--mut);font-size:12.5px;line-height:1.35;margin-top:2px}
+.macts{display:flex;gap:8px;flex-wrap:wrap}
+.macts button{flex:1 1 30%;display:flex;flex-direction:column;align-items:center;gap:5px;padding:11px 6px;font-size:13px;font-weight:600;border-radius:12px;min-width:0}
+.macts button svg.i{width:22px;height:22px}
+.macts button.pri svg.i{color:inherit}
+.macts button:disabled{opacity:.45}
+.mlist{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.mrow{display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--surf)}
+.mth{flex:0 0 auto;width:46px;height:46px;border-radius:8px;background:var(--surf2) center/cover no-repeat}
+.mrow .t{flex:1;min-width:0}
+.mrow .t span{display:block;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow .t small{color:var(--mut);font-size:11.5px}
+.mrow button{padding:7px 10px;font-size:13px;display:flex;align-items:center;gap:4px}
+.mrow button svg.i{width:16px;height:16px}
+.prsum{background:var(--surf2);border-radius:10px;padding:9px 11px;font-size:12.5px;line-height:1.45;margin:4px 0 6px}

@@ -106,6 +106,8 @@
     <button id="btnLayersQuick" class="tool" data-i="layers" title="Fonds et calques"></button>
   </div>
 
+  <div class="tools tools-left"><button id="btnMaps" class="tool" data-i="mapdl" title="Cartes et hors ligne" aria-label="Cartes et hors ligne"></button></div>
+
   <button id="fabAdd" class="fab-add" data-i="plus" aria-label="Ajouter"></button>
   <div id="addMenu" class="addmenu hidden">
     <button data-add="pointCross"><span data-i="cross"></span>Point à la croix</button>
@@ -114,8 +116,6 @@
     <button data-add="polygon"><span data-i="polygon"></span>Polygone</button>
     <button data-add="measure"><span data-i="ruler"></span>Mesurer</button>
     <button data-add="track"><span data-i="record"></span>Enregistrer une trace</button>
-    <button data-add="mapView"><span data-i="frame"></span>Créer une carte (vue)</button>
-    <button data-add="mapPoly"><span data-i="polygon"></span>Créer une carte (polygone)</button>
   </div>
 
   <div id="editBar" class="editbar hidden">
@@ -188,6 +188,14 @@
       </div>
       <div id="tab-layers" class="tab"></div>
       <div id="tab-bases" class="tab hidden"></div>
+    </div>
+  </div>
+
+  <!-- Cartes et hors ligne -->
+  <div id="mapsSheet" class="sheet hidden">
+    <div class="sheet-inner">
+      <div class="tabs"><span class="stitle">Cartes et hors ligne</span><button id="btnCloseMaps" class="ib" data-i="close" aria-label="Fermer"></button></div>
+      <div id="mapsBody"></div>
     </div>
   </div>
 
