@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.7';
+const APP_VERSION = '4.7.1';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -2547,18 +2547,29 @@ const VPC = {
 // couleurs clés, inversion douce de la luminosité pour le reste), l'alpha est gardé. Auto = selon le thème de l'app.
 let vpDark = false, vpDarkState = false, vpForceLight = false;
 const vpDarkNow = () => { const m = settings.vpTheme || 'auto'; return m === 'dark' || (m === 'auto' && document.documentElement.dataset.theme === 'dark'); };
-const VPD = { // r,g,b clair → r,g,b sombre
-  '244,242,236': [30, 34, 38], '207,226,191': [31, 43, 34], '195,218,177': [34, 47, 32], '222,235,207': [35, 43, 35], '213,231,223': [31, 43, 43], '239,236,218': [38, 39, 34],
-  '229,224,216': [42, 42, 42], '242,233,207': [44, 42, 34], '243,247,250': [43, 49, 54], '236,230,223': [42, 42, 45], '238,223,224': [46, 42, 44], '230,224,234': [42, 41, 48],
-  '215,228,208': [36, 48, 42], '226,220,214': [44, 42, 40], '169,207,236': [27, 58, 85], '137,187,226': [45, 95, 134], '147,192,228': [42, 85, 120],
-  '220,211,201': [51, 53, 58], '203,191,178': [65, 68, 74], '95,157,85': [111, 174, 100],
-  '245,166,94': [184, 118, 61], '201,119,58': [90, 58, 31], '248,191,108': [177, 138, 74], '200,146,74': [85, 64, 31], '252,213,128': [163, 140, 85], '201,163,82': [77, 66, 39],
-  '255,242,168': [143, 138, 96], '199,180,117': [69, 65, 43], '255,255,255': [104, 109, 117], '196,186,174': [48, 52, 58], '205,196,184': [47, 51, 56], '212,204,194': [47, 51, 56], '163,151,138': [20, 23, 26],
-  '122,82,40': [196, 154, 108], '255,253,245': [24, 27, 31], '162,134,90': [74, 61, 42], '255,246,226': [143, 129, 105],
-  '150,104,58': [168, 132, 96], '160,118,74': [150, 118, 86], '138,100,64': [184, 148, 108],
-  '47,111,168': [127, 178, 224], '42,103,159': [134, 184, 230],
+const VPD = { // r,g,b clair → r,g,b sombre : presque monochrome (anthracite), teintes à peine suggérées, contrastes doux
+  // fonds : terrain, forêt, milieux ouverts, humides, champs, roc, sable, glace, habité, commerces, industries, cimetières, carrières
+  '244,242,236': [31, 33, 37], '207,226,191': [29, 35, 33], '195,218,177': [30, 37, 33], '222,235,207': [32, 36, 34], '213,231,223': [30, 35, 37], '239,236,218': [34, 35, 33],
+  '229,224,216': [37, 38, 40], '242,233,207': [38, 37, 34], '243,247,250': [40, 44, 48], '236,230,223': [37, 38, 42], '238,223,224': [38, 37, 41], '230,224,234': [37, 37, 42],
+  '215,228,208': [32, 38, 35], '226,220,214': [38, 38, 40],
+  // eau : plus sombre que la terre, bleu nuit discret
+  '169,207,236': [21, 30, 41], '137,187,226': [44, 66, 88], '147,192,228': [36, 52, 68],
+  '220,211,201': [44, 46, 51], '203,191,178': [54, 57, 63], '95,157,85': [78, 112, 86],
+  // routes : gris, les grands axes à peine chauds ; contours sombres qui les détachent sans trait dur
+  '245,166,94': [150, 128, 100], '201,119,58': [20, 22, 25], '248,191,108': [138, 122, 100], '200,146,74': [20, 22, 25], '252,213,128': [122, 114, 102], '201,163,82': [20, 22, 25],
+  '255,242,168': [104, 102, 98], '199,180,117': [20, 22, 25], '255,255,255': [84, 88, 95], '196,186,174': [21, 23, 26], '205,196,184': [21, 23, 26], '212,204,194': [21, 23, 26], '163,151,138': [19, 21, 24],
+  // chemins forestiers, halos, chemins principaux (AQréseau+)
+  '122,82,40': [128, 118, 104], '255,253,245': [31, 33, 37], '162,134,90': [20, 22, 25], '255,246,226': [96, 94, 89], '125,151,179': [88, 104, 122],
+  // courbes de niveau et leurs cotes
+  '150,104,58': [104, 100, 94], '160,118,74': [84, 82, 78], '138,100,64': [120, 116, 110],
+  // textes : gris doux, l'eau en bleu-gris
+  '43,41,38': [218, 220, 224], '54,51,47': [200, 203, 208], '90,86,80': [168, 172, 178], '109,104,98': [138, 143, 150], '74,70,64': [172, 175, 181], '110,82,53': [150, 142, 132],
+  '125,95,67': [140, 132, 122], '94,70,48': [190, 186, 180], '125,102,80': [140, 136, 130], '138,131,120': [96, 100, 106],
+  '47,111,168': [128, 156, 184], '42,103,159': [138, 166, 194],
+  // limites, parcs, rail, traversiers
+  '130,105,170': [112, 106, 136], '140,115,180': [104, 100, 128], '150,130,185': [96, 94, 118], '85,145,75': [72, 104, 80], '155,155,155': [78, 80, 85], '106,163,214': [66, 90, 114],
 };
-const VPD_HALO = { '255,255,255': [22, 25, 29] }; // halos blancs des textes → halos sombres (et non gris comme les routes)
+const VPD_HALO = { '255,255,255': [24, 26, 30], '244,242,236': [31, 33, 37] }; // halos blancs des textes → halos sombres (et non gris comme les routes)
 const vpDC = new Map();
 function vc(c) {
   if (!vpDark || typeof c !== 'string') return c; let o = vpDC.get(c); if (o) return o;
@@ -2573,7 +2584,7 @@ function vc(c) {
     const R = r / 255, G = g / 255, B = b / 255, mx = Math.max(R, G, B), mn = Math.min(R, G, B), l = (mx + mn) / 2, d = mx - mn;
     let h = 0, sa = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
     if (d) h = mx === R ? ((G - B) / d) % 6 : mx === G ? (B - R) / d + 2 : (R - G) / d + 4;
-    const L2 = 0.1 + 0.8 * (1 - l); sa *= 0.85; const C = (1 - Math.abs(2 * L2 - 1)) * sa, X = C * (1 - Math.abs((h % 2) - 1)), M = L2 - C / 2;
+    const L2 = 0.12 + 0.7 * (1 - l); sa *= 0.45; // repli : inversion douce et désaturée const C = (1 - Math.abs(2 * L2 - 1)) * sa, X = C * (1 - Math.abs((h % 2) - 1)), M = L2 - C / 2;
     const [r1, g1, b1] = h < 1 ? [C, X, 0] : h < 2 ? [X, C, 0] : h < 3 ? [0, C, X] : h < 4 ? [0, X, C] : h < 5 ? [X, 0, C] : [C, 0, X];
     t = [Math.round((r1 + M) * 255), Math.round((g1 + M) * 255), Math.round((b1 + M) * 255)];
   }
@@ -2599,12 +2610,12 @@ const vpFill = (cls) => ({ wood: VPC.wood, forest: VPC.wood, grass: VPC.grass, m
   sand: VPC.sand, beach: VPC.sand, ice: VPC.ice, glacier: VPC.ice, residential: VPC.resid, suburb: VPC.resid, neighbourhood: VPC.resid, commercial: VPC.comm, retail: VPC.comm, industrial: VPC.indus, railway: VPC.indus,
   cemetery: VPC.cemetery, quarry: VPC.quarry, landfill: VPC.quarry, pitch: VPC.grass, park: VPC.grass, playground: VPC.grass, garden: VPC.grass })[cls];
 let vpWetPat = null;
-function vpWetPattern(ctx) { // petits traits bleus des milieux humides
-  if (vpWetPat) return vpWetPat;
+function vpWetPattern(ctx) { // petits traits bleus des milieux humides (un motif par apparence)
+  const kd = vpDark ? 1 : 0; vpWetPat = vpWetPat || []; if (vpWetPat[kd]) return vpWetPat[kd];
   const c = document.createElement('canvas'); c.width = 22; c.height = 14; const g = c.getContext('2d');
-  g.strokeStyle = 'rgba(80,140,190,.38)'; g.lineWidth = 1; g.lineCap = 'round';
+  g.strokeStyle = vpDark ? 'rgba(90,122,146,.3)' : 'rgba(80,140,190,.38)'; g.lineWidth = 1; g.lineCap = 'round';
   for (const [x, y] of [[3, 4], [14, 11]]) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + 5, y); g.stroke(); g.beginPath(); g.moveTo(x + 1.5, y - 2); g.lineTo(x + 3.5, y - 2); g.stroke(); }
-  return (vpWetPat = ctx.createPattern(c, 'repeat'));
+  return (vpWetPat[kd] = ctx.createPattern(c, 'repeat'));
 }
 
 // Dessine la géométrie d'une tuile de données. A = [s, tx, ty] : (X, Y) → (X·s + tx, Y·s + ty) en px du canvas. q = px canvas par px écran.
@@ -2783,8 +2794,8 @@ async function vplanDraw(ctx, r, z, x, y, R, q, wait = true, dark = false) {
   if (sh) {
     const kk = 2 ** dd, N = sh.sh.width, sub = N / kk, sx = (x - (hx << dd)) * sub, sy = (y - (hy << dd)) * sub, fade = z >= 16 ? 0.45 : z >= 15 ? 0.7 : 1;
     ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.globalAlpha = fade;
-    ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(sh.sh, sx, sy, sub, sub, 0, 0, R, R);
-    ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = fade * (dark ? 0.26 : 0.55); ctx.drawImage(sh.hl, sx, sy, sub, sub, 0, 0, R, R); ctx.restore();
+    if (dark) ctx.globalAlpha = fade * 0.85; ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(sh.sh, sx, sy, sub, sub, 0, 0, R, R);
+    ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = fade * (dark ? 0.15 : 0.55); ctx.drawImage(sh.hl, sx, sy, sub, sub, 0, 0, R, R); ctx.restore();
     if (C) vpDrawContours(ctx, C, sx, sy, R / sub, z, q, R);
   }
   let a = null;
