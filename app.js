@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.3.2';
+const APP_VERSION = '4.3.3';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -724,34 +724,40 @@ const readFileProgress = (file, onp, pg) => new Promise((res, rej) => {
   r.readAsArrayBuffer(file);
 });
 async function importFile(file, k = 1, n = 1) {
+  // place disponible : on prévient avant de lire un gros fichier
+  try { const e = await navigator.storage?.estimate?.(); if (e?.quota && e.usage + file.size * 1.1 > e.quota) {
+    await form({ title: 'Mémoire de l\'app pleine', html: `<p>« ${escapeHtml(file.name)} » fait ${fmtMo(file.size)}, mais il reste environ ${fmtMo(Math.max(0, e.quota - e.usage))} pour Groma sur ce téléphone (${fmtMo(e.usage)} utilisés).</p><p>Supprime des cartes ou des zones hors ligne (Réglages › Stockage), puis réessaie.</p>`, buttons: [] }); return 'cancel'; } } catch {}
   const pg = progress('Import', (n > 1 ? `Fichier ${k} / ${n} · ` : '') + file.name, 'upload');
+  let step = 'lecture du fichier';
   try {
     let buf = await readFileProgress(file, (f, b) => pg.set(f * 0.55, `Lecture · ${fmtMo(b)} / ${fmtMo(file.size)}`), pg);
     pg.onCancel = null; pg.check();
-    if (/\.zip$/i.test(file.name) || file.type === 'application/zip') { pg.set(0.58, 'Décompression du ZIP…'); await paint(); const z = await unzipPdf(buf); buf = z.bytes; file = { name: z.name.replace(/^.*\//, '') }; pg.check(); }
+    let keep = file; // on garde le fichier lui-même (pas une copie en mémoire)
+    if (/\.zip$/i.test(file.name) || file.type === 'application/zip') { step = 'décompression du ZIP'; pg.set(0.58, 'Décompression du ZIP…'); await paint(); const z = await unzipPdf(buf); buf = z.bytes; keep = new Blob([buf], { type: 'application/pdf' }); file = { name: z.name.replace(/^.*\//, ''), size: buf.byteLength }; pg.check(); }
     let geo = null, geoErr = null;
-    pg.set(0.64, 'Lecture du géoréférencement…'); await paint();
-    try { geo = await extractGeoref(buf.slice(0)); } catch (e) { geoErr = e.message; }
-    pg.check(); pg.set(0.74, 'Ouverture du PDF…'); await paint();
-    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)), ...PDF_OPTS }).promise;
+    step = 'lecture du géoréférencement'; pg.set(0.64, 'Lecture du géoréférencement…'); await paint();
+    try { geo = await extractGeoref(buf); } catch (e) { geoErr = e.message; }
+    step = 'ouverture du PDF'; pg.check(); pg.set(0.74, 'Ouverture du PDF…'); await paint();
+    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf), ...PDF_OPTS }).promise; buf = null; // la mémoire passe au lecteur PDF
     const pageNum = geo?.page || 1;
     const page = await pdf.getPage(pageNum);
-    pg.check(); pg.set(0.82, 'Création de l\'aperçu…'); await paint();
+    step = 'création de l\'aperçu'; pg.check(); pg.set(0.82, 'Création de l\'aperçu…'); await paint();
     const v1 = page.getViewport({ scale: 1 });
     const vp = page.getViewport({ scale: 220 / Math.max(v1.width, v1.height) });
     const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
     await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-    pg.check(); pg.indet('Enregistrement sur le téléphone…');
-    const id = uid();
-    await dbPut('files', { id, data: buf });
-    await dbPut('maps', { id, name: file.name.replace(/\.pdf$/i, ''), size: buf.byteLength, added: Date.now(), page: pageNum, numPages: pdf.numPages, geo, thumb: c.toDataURL('image/jpeg', 0.7) });
-    pdf.destroy();
+    step = 'enregistrement sur le téléphone'; pg.check(); pg.indet('Enregistrement sur le téléphone…');
+    const id = uid(), numPages = pdf.numPages; pdf.destroy();
+    await dbPut('files', { id, data: keep });
+    await dbPut('maps', { id, name: file.name.replace(/\.pdf$/i, ''), size: keep.size, added: Date.now(), page: pageNum, numPages, geo, thumb: c.toDataURL('image/jpeg', 0.7) });
     pg.set(1, 'Terminé'); await new Promise(r => setTimeout(r, 350)); pg.done();
     toast(geo ? 'Carte importée · géoréférencée' : `Importée sans géoréférencement${geoErr ? ' (' + geoErr + ')' : ''}`, 3500);
   } catch (e) {
     pg.done();
     if (e.name === 'AbortError') { toast('Import annulé'); return 'cancel'; }
-    console.error(e); toast('Échec de l\'import : ' + e.message, 4000);
+    console.error(e);
+    const full = e.name === 'QuotaExceededError' || /quota|space|storage/i.test(e.message || '');
+    await form({ title: 'Import impossible', html: `<p>« ${escapeHtml(file.name)} » (${fmtMo(file.size || 0)}) : échec à l'étape <b>${step}</b>.</p><p class="hint">${escapeHtml((e.name || 'Erreur') + ' : ' + (e.message || e))}</p>${full ? '<p>La mémoire de l\'app est pleine : supprime des cartes ou des zones hors ligne, puis réessaie.</p>' : file.size > 150 * 1048576 ? '<p>Ce fichier est très gros pour un téléphone : un PDF plus léger (export en feuillets, par exemple) passera mieux.</p>' : ''}`, buttons: [] });
   }
 }
 
@@ -804,7 +810,7 @@ async function openMap(id) {
       busy(true, 'Ouverture…');
     }
     showMapView(meta.name, false);
-    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(f.data), ...PDF_OPTS }).promise;
+    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(f.data instanceof Blob ? await f.data.arrayBuffer() : f.data), ...PDF_OPTS }).promise;
     const page = await pdf.getPage(meta.page || 1);
     cur = { meta, pdf, page };
     G = meta.geo ? buildGeo(meta.geo) : null;
