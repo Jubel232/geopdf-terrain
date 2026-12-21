@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.1.3';
+const APP_VERSION = '4.1.4';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -475,8 +475,8 @@ const SOURCES = {
   cadl: { short: 'Nos de lots', name: 'Numéros de lots', kind: 'aux', hidden: true, zmin: 16, zmax: 16, dl: false, vector: true, urls: [''], vurl: (z, x, y) => cadlUrl(z, x, y) },
   trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 11, dlMax: 11, printMax: 11, dl: true, query: true, vector: true,
     attr: 'Territoires récréatifs © Gouvernement du Québec (CC BY 4.0)', urls: [''] },
-  hydro: { short: 'Noms plans d\'eau', zc: '#1565c0', name: 'Noms des lacs et rivières', kind: 'overlay', zmin: 9, zmax: 18, dlMax: 15, dl: true, kv: '2', viewImg: true,
-    export: 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer', get dyn() { return hydroDyn(true); }, attr: 'Toponymes GRHQ © Gouvernement du Québec (CC BY 4.0)' },
+  hydro: { short: 'Noms plans d\'eau', zc: '#1565c0', name: 'Noms des lacs et rivières', kind: 'overlay', zmin: 9, zmax: 18, dlMax: 15, dl: true, get kv() { return onImagery() ? '3s' : '3m'; }, viewImg: true,
+    export: 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer', get dyn() { return hydroDyn(onImagery()); }, attr: 'Toponymes GRHQ © Gouvernement du Québec (CC BY 4.0)' },
   bathy: { short: 'Bathymétrie lacs', zc: '#1565c0', name: 'Courbes de profondeur des lacs', kind: 'overlay', zmin: 11, zmax: 20, dl: false, vector: true, urls: [],
     drawOn: (ctx, z, x, y, toPx) => bathyDrawOn(ctx, z, x, y, toPx), attr: 'Bathymétrie GBLQ © MELCCFP (CC BY 4.0)' },
   moto: { short: 'Motoneige', zc: '#004da8', name: 'Sentiers de motoneige (FCMQ)', kind: 'overlay', zmin: 6, zmax: 20, dlMax: 15, dl: true, query: true,
@@ -807,8 +807,11 @@ const ptrs = new Map();
 const gesture = { active: false, moved: 0, lastTap: 0, press: null, rotAcc: 0, rotOn: false };
 const vpEl = $('viewport');
 vpEl.addEventListener('pointerdown', (e) => {
-  vpEl.setPointerCapture(e.pointerId);
-  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  // Premier doigt d'un nouveau geste : on oublie tout doigt « fantôme » resté d'un geste précédent (événement de fin perdu)
+  if (e.isPrimary || e.pointerType === 'mouse') ptrs.clear();
+  for (const [id, q] of ptrs) if (performance.now() - q.t > 1500) ptrs.delete(id);
+  try { vpEl.setPointerCapture(e.pointerId); } catch {}
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
   if (ptrs.size === 1) { gesture.moved = 0; gesture.rotAcc = 0; gesture.rotOn = false; }
   gesture.active = true; sharpTask?.cancel(); sharpGen++;
   clearTimeout(gesture.press);
@@ -817,6 +820,7 @@ vpEl.addEventListener('pointerdown', (e) => {
 });
 vpEl.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId); if (!p) return;
+  p.t = performance.now();
   if (ptrs.size === 1) {
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     view.tx += dx; view.ty += dy; gesture.moved += Math.abs(dx) + Math.abs(dy);
@@ -829,7 +833,7 @@ vpEl.addEventListener('pointermove', (e) => {
     let applyR = 0;
     if (settings.rot) {
       if (gesture.rotOn) applyR = dr;
-      else { gesture.rotAcc += dr; if (Math.abs(gesture.rotAcc) > 0.17) { gesture.rotOn = true; applyR = gesture.rotAcc; } }
+      else { gesture.rotAcc += dr; if (Math.abs(gesture.rotAcc) > 0.26) { gesture.rotOn = true; applyR = gesture.rotAcc; } }
     }
     view.tx += m1[0] - m0[0]; view.ty += m1[1] - m0[1];
     if (d0 > 0) zoomRotAt(m1[0], m1[1], d1 / d0, applyR);
@@ -842,6 +846,7 @@ vpEl.addEventListener('pointermove', (e) => {
 function endPtr(e) {
   if (!ptrs.has(e.pointerId)) return;
   ptrs.delete(e.pointerId); clearTimeout(gesture.press);
+  if (ptrs.size === 1) { gesture.rotAcc = 0; gesture.rotOn = false; } // retour à 1 doigt : déplacement seulement
   if (ptrs.size === 0) {
     gesture.active = false;
     if (gesture.moved < 10 && !gesture.long) {
@@ -853,7 +858,10 @@ function endPtr(e) {
     scheduleSharp();
   }
 }
-vpEl.addEventListener('pointerup', endPtr); vpEl.addEventListener('pointercancel', endPtr);
+vpEl.addEventListener('pointerup', endPtr); vpEl.addEventListener('pointercancel', endPtr); vpEl.addEventListener('lostpointercapture', endPtr);
+// Filet de sécurité iOS : quand plus aucun doigt ne touche l'écran, aucun pointeur ne doit rester actif
+vpEl.addEventListener('touchend', (e) => { if (e.touches.length === 0 && ptrs.size) { const ids = [...ptrs.keys()]; for (const id of ids) endPtr({ pointerId: id, clientX: ptrs.get(id)?.x ?? 0, clientY: ptrs.get(id)?.y ?? 0 }); } }, { passive: true });
+vpEl.addEventListener('touchcancel', () => { ptrs.clear(); gesture.active = false; gesture.rotOn = false; scheduleSharp(); }, { passive: true });
 vpEl.addEventListener('wheel', (e) => { e.preventDefault(); zoomRotAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015), 0); applyView(); }, { passive: false });
 vpEl.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -958,7 +966,7 @@ function drawTiles() {
     for (const id of ovs) {
       const S = SOURCES[id];
       if (S.vector) { attr.push(S.attr); continue; }
-      if (S.viewImg && navigator.onLine) { hydroCheck(); if (zi >= 8.5 && drawHydroView(over.getContext('2d'), dpr)) { attr.push(S.attr); continue; } if (hydroWanted()) { attr.push(S.attr); continue; } }
+      if (S.viewImg && navigator.onLine) { attr.push(S.attr); if (zi >= 8.5) { hydroCheck(); drawHydroView(over.getContext('2d'), dpr); } continue; }
       drawSource(over.getContext('2d'), id, B, zi, dpr, attr);
     }
   }
@@ -1009,6 +1017,7 @@ async function loadData() {
     f.style = fullStyle(l ? { color: l.color, symbol: l.symbol, size: l.size, width: l.width, dash: l.dash, fill: l.fill } : GEOM_DEF[f.track ? 'track' : f.geom]);
     f.groupId = l ? l.id : null; delete f.layerId; await saveFeat(f); mig = true;
   }
+  if (!settings.purgeV) { dbDelPrefix('tiles', 'hydro:').catch(() => {}); dbDelPrefix('tiles', 'nonna:').catch(() => {}); settings.purgeV = 1; saveSettings(); } // anciennes données inutiles
   if (mig || !settings.groupsV) {
     for (const l of layers.slice()) if (!feats.some(f => f.groupId === l.id)) { layers = layers.filter(x => x !== l); await dbDel('layers', l.id); }
     settings.groupsV = 1; saveSettings();
@@ -1895,7 +1904,7 @@ function drawCadlLabels(ctx, list, toPx, mPerPx, clip, noOverlap = true) {
   for (const L of sorted) {
     if (seen.has(L.no)) continue; seen.add(L.no);
     const rpx = L.r / mPerPx; if (rpx < 7) continue;
-    const [x, y] = toPx(L.lon, L.lat); const w = ctx.measureText(L.no).width;
+    const [x, y] = toPx(L.lon, L.lat); const w = L.w ?? (L.w = ctx.measureText(L.no).width);
     if (2 * rpx < w * 0.5) continue; // lot trop petit à cette échelle
     if (clip && (x + w / 2 < clip[0] || x - w / 2 > clip[2] || y + 8 < clip[1] || y - 8 > clip[3])) continue;
     const bx = [x - w / 2 - 2, y - 7, x + w / 2 + 2, y + 7];
@@ -1929,13 +1938,18 @@ async function cadlDrawOn(ctx, z, x, y, toPx) {
 // Le service ne renvoie pas les géométries ; il dessine les noms lui-même (une image pour toute la vue quand on est en ligne,
 // des tuiles pour le hors-ligne et les cartes perso).
 const GRHQ_URL = 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer';
-function hydroDyn(sat) { // JSON compact (l'URL des tuiles reste courte)
-  const ts = (size) => ({ type: 'esriTS', color: sat ? [255, 255, 255, 255] : [13, 71, 161, 255], haloColor: sat ? [0, 22, 55, 235] : [255, 255, 255, 240], haloSize: 1.6, font: { family: 'Arial', size, style: 'italic', weight: 'bold' } });
+function hydroDyn(sat, zi = 14) {
+  // Symboles « nuls » complets (couleur et épaisseur) : sinon le serveur dessine ses propres lignes de cours d'eau
+  const ts = (size) => ({ type: 'esriTS', color: sat ? [255, 255, 255, 255] : [13, 71, 161, 255], haloColor: sat ? [0, 22, 55, 230] : [255, 255, 255, 235], haloSize: 1.3,
+    font: { family: 'Arial', size, style: 'italic', weight: 'bold' } });
+  const nullLine = { type: 'esriSLS', style: 'esriSLSNull', color: [0, 0, 0, 0], width: 0 };
   return [
-    { id: 101, source: { type: 'mapLayer', mapLayerId: 1 }, drawingInfo: { renderer: { type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSNull' } }, showLabels: true,
-      labelingInfo: [{ labelExpression: '[TOPONYME]', labelPlacement: 'esriServerPolygonPlacementAlwaysHorizontal', symbol: ts(10) }] } },
-    { id: 100, source: { type: 'mapLayer', mapLayerId: 0 }, drawingInfo: { renderer: { type: 'simple', symbol: { type: 'esriSLS', style: 'esriSLSNull' } }, showLabels: true,
-      labelingInfo: [{ labelExpression: '[TOPONYME]', labelPlacement: 'esriServerLinePlacementCenterAlong', symbol: ts(9), minScale: 200000 }] } },
+    { id: 101, source: { type: 'mapLayer', mapLayerId: 1 }, definitionExpression: 'TOPONYME IS NOT NULL' + (zi < 10.5 ? ' AND SUP_HA >= 300' : zi < 12 ? ' AND SUP_HA >= 40' : zi < 13.5 ? ' AND SUP_HA >= 5' : ''),
+      drawingInfo: { renderer: { type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSNull', color: [0, 0, 0, 0], outline: nullLine } }, showLabels: true,
+        labelingInfo: [{ labelExpression: '[TOPONYME]', labelPlacement: 'esriServerPolygonPlacementAlwaysHorizontal', useCodedValues: false, symbol: ts(8), minScale: 0, maxScale: 0 }] } },
+    { id: 100, source: { type: 'mapLayer', mapLayerId: 0 }, definitionExpression: 'TOPONYME IS NOT NULL' + (zi < 13 ? ' AND O_STRAHLER >= 5' : zi < 14.5 ? ' AND O_STRAHLER >= 3' : ''),
+      drawingInfo: { renderer: { type: 'simple', symbol: nullLine }, showLabels: true,
+        labelingInfo: [{ labelExpression: '[TOPONYME]', labelPlacement: 'esriServerLinePlacementCenterAlong', useCodedValues: false, symbol: ts(7.5), minScale: 150000, maxScale: 0 }] } },
   ];
 }
 let hydroStatus = '';
@@ -1943,27 +1957,30 @@ const onImagery = () => ['esri', 'orthoqc'].includes(frame?.baseOverride ? '' : 
 const merc3857 = (lon, lat) => [6378137 * lon * D2R, 6378137 * Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * D2R / 2))];
 let hydroImg = null, hydroReq = null, hydroTimer = null, hydroFail = 0;
 // Image de la vue : redemandée quand la vue sort de l'image ou change d'échelle
-function hydroWanted() { return settings.overlays.includes('hydro') && geoOK() && navigator.onLine && idealZoom() >= 8.5 && hydroFail < 3; }
+function hydroWanted() { return settings.overlays.includes('hydro') && geoOK() && navigator.onLine && idealZoom() >= 8.5; }
+let hydroAbort = null, hydroRetry = 0;
+function hydroCheckLater() { clearTimeout(hydroTimer); hydroTimer = setTimeout(() => (gesture.active ? hydroCheckLater() : hydroCheck()), 300); }
 function hydroCheck() {
   if (!hydroWanted()) return;
   const B = viewBounds(), sat = onImagery();
   const cur = hydroImg;
   const ok = cur && cur.sat === sat && B.w >= cur.B.w && B.e <= cur.B.e && B.s >= cur.B.s && B.n <= cur.B.n && Math.abs(Math.log2((cur.B.e - cur.B.w) * cur.vw / (B.e - B.w))) < 0.25;
   if (ok) return;
-  clearTimeout(hydroTimer); hydroTimer = setTimeout(() => hydroFetch(B, sat), 350);
+  if (Date.now() < hydroRetry) return;
+  clearTimeout(hydroTimer); hydroTimer = setTimeout(() => { if (!gesture.active) hydroFetch(viewBounds(), onImagery()); else hydroCheckLater(); }, 500);
 }
 async function hydroFetch(B, sat) {
-  const W = innerWidth, H = innerHeight, dpr = Math.min(DPR(), 2), m = 0.25;
+  const W = innerWidth, dpr = Math.min(DPR(), 2), m = 0.15, zi = idealZoom();
   const dx = (B.e - B.w) * m, dy = (B.n - B.s) * m;
   const R = { w: B.w - dx, e: B.e + dx, s: Math.max(-84, B.s - dy), n: Math.min(84, B.n + dy) };
   const [x0, y0] = merc3857(R.w, R.s), [x1, y1] = merc3857(R.e, R.n);
   let iw = Math.round(W * (1 + 2 * m) * dpr), ih = Math.round(iw * (y1 - y0) / (x1 - x0));
-  const k = Math.min(1, 4000 / iw, 4000 / ih); iw = Math.max(1, Math.round(iw * k)); ih = Math.max(1, Math.round(ih * k));
+  const k = Math.min(1, 2048 / iw, 2048 / ih); iw = Math.max(1, Math.round(iw * k)); ih = Math.max(1, Math.round(ih * k));
   // POST : pas de limite de longueur d'URL côté serveur (requête simple, sans pré-vérification CORS)
-  const body = new URLSearchParams({ bbox: `${x0},${y0},${x1},${y1}`, bboxSR: '3857', imageSR: '3857', size: `${iw},${ih}`, format: 'png32', transparent: 'true', dpi: String(Math.round(96 * dpr * k)), dynamicLayers: JSON.stringify(hydroDyn(sat)), f: 'image' });
-  const id = (hydroReq = {});
+  const body = new URLSearchParams({ bbox: `${x0},${y0},${x1},${y1}`, bboxSR: '3857', imageSR: '3857', size: `${iw},${ih}`, format: 'png8', transparent: 'true', dpi: String(Math.round(96 * dpr * k)), dynamicLayers: JSON.stringify(hydroDyn(sat, zi)), f: 'image' });
+  const id = (hydroReq = {}); hydroAbort?.abort(); const ac = (hydroAbort = new AbortController());
   try {
-    const r = await fetch(`${GRHQ_URL}/export`, { method: 'POST', body, mode: 'cors' }); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const r = await fetch(`${GRHQ_URL}/export`, { method: 'POST', body, mode: 'cors', signal: ac.signal }); if (!r.ok) throw new Error('HTTP ' + r.status);
     const blob = await r.blob();
     if (!/image/.test(blob.type)) { let m = ''; try { m = JSON.parse(await blob.text()).error?.message || ''; } catch {} throw new Error('réponse inattendue' + (m ? ' : ' + m : '')); }
     const bm = await createImageBitmap(blob);
@@ -1971,11 +1988,18 @@ async function hydroFetch(B, sat) {
     hydroImg?.bm.close?.(); hydroImg = { bm, B: R, sat, vw: 1 / (1 + 2 * m) }; hydroFail = 0;
     hydroStatus = `OK à ${new Date().toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' })} (${iw}×${ih}, ${Math.round(blob.size / 1024)} ko)`;
     drawTiles();
-  } catch (e) { hydroFail++; hydroStatus = 'Erreur : ' + (e.message || e); console.warn('noms des plans d\'eau', e); if (hydroFail === 3) toast('Noms des lacs et rivières : service injoignable pour le moment', 4000); setTimeout(() => { hydroFail = Math.min(hydroFail, 2); }, 30000); }
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    hydroFail++; hydroStatus = 'Erreur : ' + (e.message || e); console.warn('noms des plans d\'eau', e);
+    hydroRetry = Date.now() + Math.min(30000, 2000 * hydroFail); // nouvel essai plus tard, on garde la dernière image
+    if (hydroFail === 3) toast('Noms des lacs et rivières : le service répond mal, nouvel essai sous peu', 4000);
+  }
 }
 // Dessin de l'image de la vue sur le canevas des tuiles (suit la carte pendant les déplacements)
 function drawHydroView(ctx, dpr) {
   const I = hydroImg; if (!I) return false;
+  const B = viewBounds(); if (Math.abs(Math.log2((I.B.e - I.B.w) * I.vw / (B.e - B.w))) > 0.6) return true; // échelle trop différente : on attend la nouvelle image
+  if (I.sat !== onImagery()) return true;
   const p0 = w2s(I.B.w, I.B.n), p1 = w2s(I.B.e, I.B.n), p2 = w2s(I.B.w, I.B.s);
   if (![p0, p1, p2].every(p => isFinite(p[0]) && isFinite(p[1]))) return false;
   const iw = I.bm.width, ih = I.bm.height;
@@ -2566,7 +2590,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadCtrl) { hadCtrl = true; return; }
     if (reloading) return;
-    if (recording || edit) { toast('Mise à jour prête : elle s\'appliquera au prochain lancement', 4000); return; }
+    if (recording || edit || !$('modal').classList.contains('hidden')) { toast('Mise à jour prête : elle s\'appliquera au prochain lancement', 4000); return; }
     reloading = true; location.reload();
   });
   navigator.serviceWorker.register('./sw.js').then(reg => {
