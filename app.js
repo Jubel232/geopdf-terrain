@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.1.4';
+const APP_VERSION = '4.1.5';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -475,7 +475,7 @@ const SOURCES = {
   cadl: { short: 'Nos de lots', name: 'Numéros de lots', kind: 'aux', hidden: true, zmin: 16, zmax: 16, dl: false, vector: true, urls: [''], vurl: (z, x, y) => cadlUrl(z, x, y) },
   trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 11, dlMax: 11, printMax: 11, dl: true, query: true, vector: true,
     attr: 'Territoires récréatifs © Gouvernement du Québec (CC BY 4.0)', urls: [''] },
-  hydro: { short: 'Noms plans d\'eau', zc: '#1565c0', name: 'Noms des lacs et rivières', kind: 'overlay', zmin: 9, zmax: 18, dlMax: 15, dl: true, get kv() { return onImagery() ? '3s' : '3m'; }, viewImg: true,
+  hydro: { short: 'Noms plans d\'eau', zc: '#1565c0', name: 'Noms des lacs et rivières', kind: 'overlay', zmin: 9, zmax: 18, dlMax: 15, dl: true, get kv() { return onImagery() ? '4s' : '4m'; }, viewImg: true,
     export: 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer', get dyn() { return hydroDyn(onImagery()); }, attr: 'Toponymes GRHQ © Gouvernement du Québec (CC BY 4.0)' },
   bathy: { short: 'Bathymétrie lacs', zc: '#1565c0', name: 'Courbes de profondeur des lacs', kind: 'overlay', zmin: 11, zmax: 20, dl: false, vector: true, urls: [],
     drawOn: (ctx, z, x, y, toPx) => bathyDrawOn(ctx, z, x, y, toPx), attr: 'Bathymétrie GBLQ © MELCCFP (CC BY 4.0)' },
@@ -1944,10 +1944,10 @@ function hydroDyn(sat, zi = 14) {
     font: { family: 'Arial', size, style: 'italic', weight: 'bold' } });
   const nullLine = { type: 'esriSLS', style: 'esriSLSNull', color: [0, 0, 0, 0], width: 0 };
   return [
-    { id: 101, source: { type: 'mapLayer', mapLayerId: 1 }, definitionExpression: 'TOPONYME IS NOT NULL' + (zi < 10.5 ? ' AND SUP_HA >= 300' : zi < 12 ? ' AND SUP_HA >= 40' : zi < 13.5 ? ' AND SUP_HA >= 5' : ''),
+    { id: 101, source: { type: 'mapLayer', mapLayerId: 1 }, definitionExpression: "TOPONYME IS NOT NULL AND UPPER(TOPONYME) NOT LIKE 'RUISSEAU%'" + (zi < 10.5 ? ' AND SUP_HA >= 300' : zi < 12 ? ' AND SUP_HA >= 40' : zi < 13.5 ? ' AND SUP_HA >= 5' : ''),
       drawingInfo: { renderer: { type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSNull', color: [0, 0, 0, 0], outline: nullLine } }, showLabels: true,
         labelingInfo: [{ labelExpression: '[TOPONYME]', labelPlacement: 'esriServerPolygonPlacementAlwaysHorizontal', useCodedValues: false, symbol: ts(8), minScale: 0, maxScale: 0 }] } },
-    { id: 100, source: { type: 'mapLayer', mapLayerId: 0 }, definitionExpression: 'TOPONYME IS NOT NULL' + (zi < 13 ? ' AND O_STRAHLER >= 5' : zi < 14.5 ? ' AND O_STRAHLER >= 3' : ''),
+    { id: 100, source: { type: 'mapLayer', mapLayerId: 0 }, definitionExpression: "(UPPER(TOPONYME) LIKE '%RIVI%' OR UPPER(TOPONYME) LIKE 'FLEUVE%') AND UPPER(TOPONYME) NOT LIKE 'RUISSEAU%'" + (zi < 13 ? ' AND O_STRAHLER >= 5' : ''),
       drawingInfo: { renderer: { type: 'simple', symbol: nullLine }, showLabels: true,
         labelingInfo: [{ labelExpression: '[TOPONYME]', labelPlacement: 'esriServerLinePlacementCenterAlong', useCodedValues: false, symbol: ts(7.5), minScale: 150000, maxScale: 0 }] } },
   ];
@@ -2373,7 +2373,7 @@ async function fillBases() {
       cadastre: 'Interrogeable · visible à partir d\'environ 1:30 000 · titre indicatif seulement',
       trq: 'Interrogeable · limites des zecs, réserves fauniques et parcs (Sépaq)',
       geod: 'Interrogeable · visible à partir d\'environ 1:250 000',
-      hydro: 'Étiquettes seulement · idéal sur l\'imagerie satellite · visible à partir d\'environ 1:300 000' + (hydroStatus ? ' · ' + hydroStatus : ''),
+      hydro: 'Noms des lacs et rivières (sans les ruisseaux) · étiquettes seulement · visible à partir d\'environ 1:300 000' + (hydroStatus ? ' · ' + hydroStatus : ''),
       moto: 'Interrogeable · réseau fédéré FCMQ et Route Blanche (Trans-Québec, régional, local) · droit d\'accès requis',
       quad: 'Interrogeable · réseau fédéré FQCQ (Trans-Québec, régional, local) · droit d\'accès requis',
       bathy: 'Isobathes et fosses de plus de 3 000 lacs (GBLQ) · visible à partir d\'environ 1:150 000 · non destinées à la navigation',
