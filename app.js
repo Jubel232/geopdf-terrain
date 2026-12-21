@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.4.3';
+const APP_VERSION = '4.4.4';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -62,7 +62,7 @@ const dbCount = (st) => tx(st, 'readonly', s => s.count());
 const dbClear = (st) => tx(st, 'readwrite', s => s.clear());
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
-const settings = Object.assign({ fmt: 'dd', decl: 0, rot: true, labels: true, cache: true, base: 'osm', overlays: [], activeLayer: null, underPdf: false, pdfOpacity: 1, panelMin: true, showZones: true, theme: 'light', compass: true, trackBtn: false, cadWarn: true, keepAwake: true, styleDef: {} },
+const settings = Object.assign({ fmt: 'dd', decl: 0, rot: true, labels: true, cache: true, base: 'vplan', overlays: [], activeLayer: null, underPdf: false, pdfOpacity: 1, panelMin: true, showZones: true, theme: 'light', compass: true, trackBtn: false, cadWarn: true, keepAwake: true, styleDef: {} },
   JSON.parse(localStorage.getItem('gpt-settings') || '{}'));
 const saveSettings = () => localStorage.setItem('gpt-settings', JSON.stringify(settings));
 const darkMQ = matchMedia('(prefers-color-scheme: dark)');
@@ -612,7 +612,8 @@ const SOURCES = {
   geod: { short: 'Géodésie', zc: '#2e7d32', name: 'Points géodésiques du Québec', kind: 'overlay', zmin: 11, zmax: 20, dlMax: 17, printMax: 18, dl: true, query: true,
     attr: 'Réseau géodésique © Gouvernement du Québec (CC BY 4.0)', export: GEOD_URL, layers: 'show:0,1,2,3,4,5,6,7,8' },
 };
-settings.overlays = (settings.overlays || []).filter(id => SOURCES[id]); if (!SOURCES[settings.base]) settings.base = 'osm';
+settings.overlays = (settings.overlays || []).filter(id => SOURCES[id]); if (!SOURCES[settings.base]) settings.base = 'vplan';
+if (!settings.vplanDef) { settings.base = 'vplan'; settings.vplanDef = 1; saveSettings(); } // Plan topo : fond par défaut (une fois)
 const nUrls = (S) => (S.export ? 1 : S.urls.length);
 const tLon = (x, n) => (x / n) * 360 - 180;
 const tLat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * R2D;
