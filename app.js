@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.4.4';
+const APP_VERSION = '4.4.5';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -532,7 +532,9 @@ async function comboTile(S, z, x, y, hd = false, signal) {
   const zm = Math.max(5, Math.min(11, z)), d = z - zm;
   // terres publiques (échelles forcées : 1/1 000 000 de loin, 1/20 000 de près) + territoires à retirer
   const [ab, mask] = await Promise.all([
-    govExport('Forets/STF_WMS', { ...base, dynamicLayers: JSON.stringify([{ id: 900, source: { type: 'mapLayer', mapLayerId: z >= 10 ? 57 : 58 }, minScale: 0, maxScale: 0, drawingInfo: { renderer: fill([46, 160, 67, 255]), showLabels: false } }]) }, signal),
+    govExport('Forets/STF_WMS', { ...base, dynamicLayers: JSON.stringify([
+      { id: 900, source: { type: 'mapLayer', mapLayerId: z >= 10 ? 57 : 58 }, minScale: 0, maxScale: 0, drawingInfo: { renderer: fill([46, 160, 67, 255]), showLabels: false } },
+      { id: 901, source: { type: 'mapLayer', mapLayerId: 55 }, minScale: 0, maxScale: 0, drawingInfo: { renderer: fill([46, 160, 67, 255]), showLabels: false } }]) }, signal),
     libreMask(zm, x >> d, y >> d)]);
   const A = await createImageBitmap(ab);
   const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
@@ -550,6 +552,14 @@ async function comboTile(S, z, x, y, hd = false, signal) {
     o[i * 4] = edge ? 34 : 46; o[i * 4 + 1] = edge ? 125 : 160; o[i * 4 + 2] = edge ? 45 : 67; o[i * 4 + 3] = edge ? 215 : 58;
   }
   g.putImageData(new ImageData(o, N, N), 0, 0);
+  // l'eau vient du Plan topo (OSM) : les rives de la couche suivent exactement celles du fond (les lacs du STF sont décalés par endroits)
+  try {
+    const zd = Math.min(z, VP_MAXD), d0 = z - zd, r = await vpFind(zd, x >> d0, y >> d0), W = r?.t.L.water;
+    if (W) { const dt = z - r.z, sc = (N * 2 ** dt) / r.t.ext, ox = -(x - (r.x << dt)) * N, oy = -(y - (r.y << dt)) * N;
+      g.globalCompositeOperation = 'destination-out'; g.beginPath();
+      for (const f of W.feats) { if (f.type !== 3) continue; for (const rg of f.r) { g.moveTo(rg[0] * sc + ox, rg[1] * sc + oy); for (let i = 2; i < rg.length; i += 2) g.lineTo(rg[i] * sc + ox, rg[i + 1] * sc + oy); g.closePath(); } }
+      g.fill(); g.globalCompositeOperation = 'source-over'; }
+  } catch {}
   return new Promise((res, rej) => c.toBlob(bl => (bl ? res(bl) : rej(new Error('image'))), 'image/png'));
 }
 const AQR_URL = 'https://servicescarto.mrnf.gouv.qc.ca/pes/rest/services/Territoire/AQreseauPlus_WMS/MapServer';
@@ -597,7 +607,7 @@ const SOURCES = {
     attr: 'Cadastre © Gouvernement du Québec', export: CAD_URL,
     dyn: [{ id: 0, source: { type: 'mapLayer', mapLayerId: 0 }, drawingInfo: { showLabels: false, renderer: { type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSNull', outline: { type: 'esriSLS', style: 'esriSLSSolid', color: [198, 40, 40, 255], width: 1.1 } } } } }] },
   cadl: { short: 'Nos de lots', name: 'Numéros de lots', kind: 'aux', hidden: true, zmin: 16, zmax: 16, dl: false, vector: true, urls: [''], vurl: (z, x, y) => cadlUrl(z, x, y) },
-  libre: { short: 'Terr. libre', zc: '#2e7d32', name: 'Territoire libre (approx.)', kind: 'overlay', kv: '2', zmin: 5, zmax: 20, dlMax: 14, printMax: 14, dl: true, combo: true,
+  libre: { short: 'Terr. libre', zc: '#2e7d32', name: 'Territoire libre (approx.)', kind: 'overlay', kv: '3', zmin: 5, zmax: 20, dlMax: 14, printMax: 14, dl: true, combo: true,
     attr: 'Terres publiques (STF) et territoires récréatifs (TRQ) © Gouvernement du Québec (CC BY 4.0)', urls: [STF_URL] },
   trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 11, dlMax: 11, printMax: 11, dl: true, query: true, vector: true,
     attr: 'Territoires récréatifs © Gouvernement du Québec (CC BY 4.0)', urls: [''] },
