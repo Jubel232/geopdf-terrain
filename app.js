@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.5.1';
+const APP_VERSION = '4.5.2';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -2573,7 +2573,15 @@ function vpPaint(ctx, L, A, z, q, W, Hh) {
   if (z >= 12) fillLayer('landcover', f => (f.p.class === 'wetland' ? 'wetpat' : null));
   return { s, tx, ty, path, strokeSet, fillLayer, vis };
 }
-function vpPaint2(ctx, L, P, z, q) { // après le relief : eau, parcs, bâtiments, routes, limites
+// Chemins forestiers secondaires (OSM track, AQréseau+ classes 4-5 et non classés) : en vue éloignée, simple trait fin et pâle
+// (les pointillés foncés noyaient la carte) ; tirets estompés à z13 ; style complet à partir de z14. st(largeur, couleur, tirets, bout)
+function vpTrackDraw(z, q, lw, st) {
+  if (z < 13) return st((z < 12 ? 0.75 : 0.9) * q, z < 12 ? 'rgba(122,82,40,.32)' : 'rgba(122,82,40,.5)');
+  const tw = Math.max((z < 14 ? 1.1 : 1.35) * q, lw(1.9, 0.45)), d = [Math.max(4.5 * q, lw(6, 0.4)), Math.max(2.2 * q, lw(3, 0.4))];
+  if (z >= 14) st(tw + 2.2 * q, 'rgba(255,253,245,.7)');
+  st(tw, z < 14 ? 'rgba(122,82,40,.62)' : '#7a5228', d, 'butt');
+}
+function vpPaint2(ctx, L, P, z, q, under) { // après le relief : eau, parcs, bâtiments, routes, limites (under : dessiné sous les routes)
   const { path, strokeSet, fillLayer, vis } = P, lw = (b, k) => vpW(b, z, k) * q;
   const water = L.water;
   if (water) { const fs = water.feats.filter(f => f.type === 3 && vis(f) && f.p.brunnel !== 'tunnel'); ctx.beginPath(); for (const f of fs) path(f, true); ctx.fillStyle = VPC.water; ctx.fill();
@@ -2598,7 +2606,8 @@ function vpPaint2(ctx, L, P, z, q) { // après le relief : eau, parcs, bâtiment
   const tr = L.transportation?.feats.filter(f => f.type === 2 && vis(f)) || [], by = (c) => tr.filter(f => f.p.class === c);
   const paths = by('path'), tracks = by('track');
   if (z >= 12.5) { const pw = Math.max(1 * q, lw(1.35, 0.4)); strokeSet(paths, pw + 2 * q, 'rgba(255,253,245,.6)'); strokeSet(paths, pw, '#b0532f', [Math.max(2.4 * q, lw(3, 0.4)), Math.max(2 * q, lw(2.4, 0.4))], 'butt'); }
-  if (z >= 10) { const tw = Math.max(1.35 * q, lw(1.9, 0.45)); strokeSet(tracks, tw + 2.2 * q, 'rgba(255,253,245,.7)'); strokeSet(tracks, tw, '#7a5228', [Math.max(4.5 * q, lw(6, 0.4)), Math.max(2.2 * q, lw(3, 0.4))], 'butt'); }
+  if (z >= 10) vpTrackDraw(z, q, lw, (w, c, d, cap) => strokeSet(tracks, w, c, d, cap));
+  if (under) under();
   if (z >= 9) { const rail = by('rail').concat(by('transit')); strokeSet(rail, lw(2.4, 0.5), '#9b9b9b', null, 'butt'); if (z >= 12) strokeSet(rail, lw(1, 0.5), '#ffffff', [lw(5, 0.5), lw(5, 0.5)], 'butt'); }
   strokeSet(by('ferry'), lw(1.4, 0.4), '#6aa3d6', [lw(5, 0.3), lw(4, 0.3)]);
   const order = ['service', 'minor', 'raceway', 'busway', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
@@ -2606,7 +2615,7 @@ function vpPaint2(ctx, L, P, z, q) { // après le relief : eau, parcs, bâtiment
   for (const pass of casing ? ['case', 'fill'] : ['fill']) for (const c of order) {
     const st = VPR[c]; if (z < st[0]) continue; const fs = by(c); if (!fs.length) continue;
     const w = Math.max(z < 11 ? 1.1 * q : 0, vpW(st[1], z, z < 14 ? 0.4 : 0.62) * q);
-    if (pass === 'case') strokeSet(fs, w + Math.max(1.1 * q, w * 0.3) * (z >= 15 ? 1.6 : 2), st[3]);
+    if (pass === 'case') strokeSet(fs, w + Math.max(1.1 * q, w * 0.3) * (z >= 15 ? 1.6 : 2), z < 14 && st[2] === '#ffffff' ? '#a3978a' : st[3]); // contour plus marqué en vue éloignée
     else strokeSet(fs, w, z < 11 && st[2] === '#ffffff' ? '#ffffff' : st[2]);
   }
 }
@@ -2696,10 +2705,10 @@ function vpDrawAqf(ctx, list, z, x, y, R, q) {
     for (const f of fs) { const p = f.pts; ctx.moveTo(X(p[0]), Y(p[1])); for (let i = 2; i < p.length; i += 2) ctx.lineTo(X(p[i]), Y(p[i + 1])); }
     ctx.lineWidth = w; ctx.strokeStyle = color; ctx.setLineDash(dash || []); ctx.lineCap = cap; ctx.lineJoin = 'round'; ctx.stroke(); ctx.setLineDash([]); };
   const main = list.filter(f => f.c === 'hn' || f.c === 'c13'), tr = list.filter(f => f.c === 'c45' || f.c === 'inc'), win = list.filter(f => f.c === 'hiv');
-  const tw = Math.max(1.35 * q, lw(1.9, 0.45)), mw = Math.max(1.6 * q, lw(2.6, 0.45));
-  draw(main, mw + 2.2 * q, '#ad9468'); draw(main, mw, '#fff6e2');                                                   // chemins principaux (classes HN à 3)
-  draw(tr, tw + 2.2 * q, 'rgba(255,253,245,.7)'); draw(tr, tw, '#7a5228', [Math.max(4.5 * q, lw(6, 0.4)), Math.max(2.2 * q, lw(3, 0.4))], 'butt'); // classes 4-5 et inconnues
-  draw(win, Math.max(1.1 * q, lw(1.5, 0.45)), '#7d97b3', [1.5 * q, 3 * q]);                                          // chemins d'hiver
+  const mw = Math.max((z >= 13 ? 1.6 : 1.3) * q, lw(2.6, 0.45));
+  vpTrackDraw(z, q, lw, (w, c, d, cap) => draw(tr, w, c, d, cap));                                                    // classes 4-5 et inconnues
+  if (z >= 13) draw(win, Math.max(1.1 * q, lw(1.5, 0.45)), 'rgba(125,151,179,.8)', [1.5 * q, 3 * q]);               // chemins d'hiver
+  draw(main, mw + (z >= 13 ? 2.2 : 1.8) * q, '#a2865a'); draw(main, mw, '#fff6e2');                                  // chemins principaux (classes HN à 3) : bien visibles
 }
 
 // Rendu d'une tuile d'affichage (z, x, y) en image (512 px) ; au-delà de z14, sur-zoom net des données z14
@@ -2728,12 +2737,12 @@ async function vplanDraw(ctx, r, z, x, y, R, q, wait = true) {
     ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = fade * 0.55; ctx.drawImage(sh.hl, sx, sy, sub, sub, 0, 0, R, R); ctx.restore();
     if (C) vpDrawContours(ctx, C, sx, sy, R / sub, z, q, R);
   }
-  vpPaint2(ctx, r.t.L, P, z, q);
-  if (z >= 11) { // chemins forestiers officiels absents d'OSM
-    let a = aqfDone.get(r.t.k);
+  let a = null;
+  if (z >= 11) { // chemins forestiers officiels absents d'OSM (sous les routes du plan)
+    a = aqfDone.get(r.t.k);
     if (a === undefined) { if (wait) a = await aqfFor(r); else { const p2 = aqfFor(r).then(v => !!v); pending = pending ? Promise.all([pending, p2]).then(([u, v]) => u || v) : p2; } }
-    if (a && a.length) vpDrawAqf(ctx, a, z, x, y, R, q);
   }
+  vpPaint2(ctx, r.t.L, P, z, q, a && a.length ? () => vpDrawAqf(ctx, a, z, x, y, R, q) : null);
   return { pending }; // (objet : une promesse renvoyée telle quelle serait attendue)
 }
 
