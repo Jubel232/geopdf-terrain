@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.2.5';
+const APP_VERSION = '4.2.6';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -2956,82 +2956,135 @@ async function openTileMap(m) {
   fitBounds(m.B);
   startGps();
 }
+// Export GeoPDF. Au-delà de ~36 Mpx, un seul PDF ne s'ouvre plus sur un téléphone (trop d'image à décoder) :
+// on propose alors des feuillets au détail maximal (+ un index), un PDF allégé, ou un seul PDF complet.
 async function exportTileMapPdf(m) {
-  // Toujours le niveau le plus détaillé de la carte (assemblé par blocs pour ménager la mémoire)
-  const sid = 'cm_' + m.id;
-  const TS = m.ts || 256, sc0 = TS / 256;
+  const sid = 'cm_' + m.id, TS = m.ts || 256, sc0 = TS / 256, BLOCK = 2048, LIGHT = window.__expLight || 36e6, SHEET = window.__expSheet || 6144;
   const dims = (zz) => { const a = mercPx(m.B.w, m.B.n, zz).map(v => v * sc0), b = mercPx(m.B.e, m.B.s, zz).map(v => v * sc0); return [Math.ceil(b[0] - a[0]), Math.ceil(b[1] - a[1]), a]; };
-  const z = m.zmax, [W, H, o] = dims(z);
-  const BLOCK = 2048, dpi = Math.max(150, Math.ceil((Math.max(W, H) * 72) / 14000));
-  const lat0 = (m.B.s + m.B.n) / 2, mpp = 156543.034 * Math.cos(lat0 * D2R) / 2 ** z / sc0, mPerPt = mpp * (dpi / 72), sc = Math.round(mPerPt / 0.000352778);
-  // Dessine une zone de l'image finale à partir des tuiles du niveau max
-  const region = async (X0, Y0, bw, bh) => {
+  const lat0 = (m.B.s + m.B.n) / 2, mppAt = (zz) => 156543.034 * Math.cos(lat0 * D2R) / 2 ** zz / sc0;
+  const fmtRes = (v) => (v < 1 ? v.toFixed(2) : v.toFixed(1)).replace('.', ',') + ' m/px';
+  const nf = (v) => v.toLocaleString('fr-CA').replace(/\s/g, '\u202f');
+  // Dessine une zone (en pixels du niveau zz, origine absolue ox,oy) à partir des tuiles stockées
+  const region = async (zz, ox, oy, bw, bh) => {
     const c = document.createElement('canvas'); c.width = bw; c.height = bh; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, bw, bh);
-    const ox = o[0] + X0, oy = o[1] + Y0;
     for (let x = Math.floor(ox / TS); x <= Math.floor((ox + bw - 1) / TS); x++) for (let y = Math.floor(oy / TS); y <= Math.floor((oy + bh - 1) / TS); y++) {
-      const rec = await dbGet('tiles', `${sid}:0/${z}/${x}/${y}`); if (!rec) continue;
+      const rec = await dbGet('tiles', `${sid}:0/${zz}/${x}/${y}`); if (!rec) continue;
       const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, x * TS - ox, y * TS - oy, TS, TS); bm.close?.();
     }
     return c;
   };
-  // Taille estimée : quelques échantillons réellement encodés comme dans le PDF, extrapolés à toute l'image
+  const z = m.zmax, [W, H, o] = dims(z);
+  // Taille estimée : 9 échantillons encodés comme dans le PDF, extrapolés à toute l'image
   busy(true, 'Calcul de la taille…');
-  let est = 0;
+  let bpp = 0.25;
   try {
     const S = Math.min(640, W, H); let sb = 0, sp = 0;
     for (const fx of [1 / 6, 0.5, 5 / 6]) for (const fy of [1 / 6, 0.5, 5 / 6]) {
       const X0 = Math.round(Math.max(0, Math.min(W - S, fx * W - S / 2))), Y0 = Math.round(Math.max(0, Math.min(H - S, fy * H - S / 2)));
-      const c = await region(X0, Y0, S, S); sb += (await toJpeg(c, 0.93)).size; sp += S * S; c.width = c.height = 1;
+      const c = await region(z, o[0] + X0, o[1] + Y0, S, S); sb += (await toJpeg(c, 0.93)).size; sp += S * S; c.width = c.height = 1;
     }
-    est = (sb / sp) * W * H * 1.02 + 30000;
-  } catch { est = (m.size || 0) * 0.8; } finally { busy(false); }
-  const nf = (v) => v.toLocaleString('fr-CA').replace(/\s/g, '\u202f');
-  const r = await form({ title: 'Exporter en GeoPDF', buttons: [{ label: 'Exporter', value: 'ok', cls: 'pri', icon: 'share' }],
+    bpp = (sb / sp) * 1.02;
+  } catch {} finally { busy(false); }
+  const est = bpp * W * H + 30000, big = W * H > LIGHT * 1.15;
+  const nx = Math.ceil(W / SHEET), ny = Math.ceil(H / SHEET), sw = Math.ceil(W / nx), sh = Math.ceil(H / ny), ns = nx * ny;
+  let zr = z; while (zr > m.zmin && dims(zr)[0] * dims(zr)[1] > LIGHT) zr--;
+  const [Wr, Hr, orr] = dims(zr), estR = bpp * 1.3 * Wr * Hr + 30000;
+  const r = await form({ title: 'Exporter en GeoPDF',
+    buttons: big ? [
+      { label: `${ns} feuillets · détail max (≈ ${fmtMo(est / ns)} chacun)`, value: 'sheets', cls: 'pri', icon: 'frame' },
+      { label: `1 PDF allégé · ${fmtRes(mppAt(zr))} (≈ ${fmtMo(estR)})`, value: 'light', icon: 'doc' },
+      { label: `1 PDF complet (≈ ${fmtMo(est)})`, value: 'full', icon: 'doc' }]
+      : [{ label: 'Exporter', value: 'full', cls: 'pri', icon: 'share' }],
     html: `<p class="hint" style="margin-top:0">${escapeHtml(m.name)}</p><dl class="expinfo">
       <dt>Taille estimée</dt><dd class="big">≈ ${fmtMo(est)}</dd>
-      <dt>Détail (maximal)</dt><dd>${(mpp < 1 ? mpp.toFixed(2) : mpp.toFixed(1)).replace('.', ',')} m/pixel</dd>
-      <dt>Image</dt><dd>${nf(W)} × ${nf(H)} px</dd>
-      <dt>Échelle (impression 100 %)</dt><dd>1:${nf(sc)}</dd></dl>
-      ${est > 150 * 1048576 ? '<p class="hint">Gros fichier : l\'export peut prendre quelques minutes et certaines applis auront du mal à l\'ouvrir.</p>' : ''}` });
+      <dt>Détail (maximal)</dt><dd>${fmtRes(mppAt(z))}</dd>
+      <dt>Image</dt><dd>${nf(W)} × ${nf(H)} px</dd></dl>
+      ${big ? `<p class="hint">Un seul PDF de cette taille risque de ne pas s'ouvrir sur un téléphone. Les <b>feuillets</b> gardent tout le détail en ${ns} PDF plus légers (${nx} × ${ny}, plus un index), chacun géoréférencé.</p>` : ''}` });
   if (!r) return;
-  const pg = progress('Export GeoPDF', `${m.name} · ≈ ${fmtMo(est)}`);
-  try {
-    const doc = await PDFDocument.create();
-    const iw = (W * 72) / dpi, ih = (H * 72) / dpi, band = 44, mg = 18, pw = Math.max(iw + 2 * mg, 300), ph = ih + band + 2 * mg;
-    const page = doc.addPage([pw, ph]); const ix = (pw - iw) / 2, iy = mg + band;
-    const nb = Math.ceil(W / BLOCK) * Math.ceil(H / BLOCK); let bi = 0, out = 0;
-    for (let Y0 = 0; Y0 < H; Y0 += BLOCK) for (let X0 = 0; X0 < W; X0 += BLOCK) {
-      if (pg.cancelled) { pg.done(); toast('Export annulé'); return; }
-      const bw = Math.min(BLOCK, W - X0), bh = Math.min(BLOCK, H - Y0);
-      const c = await region(X0, Y0, bw, bh);
-      const jpg = await (await toJpeg(c, 0.93)).arrayBuffer(); out += jpg.byteLength;
-      const img = await doc.embedJpg(jpg);
-      page.drawImage(img, { x: ix + (X0 * 72) / dpi, y: iy + ih - ((Y0 + bh) * 72) / dpi, width: (bw * 72) / dpi, height: (bh * 72) / dpi });
-      c.width = c.height = 1;
-      bi++; pg.set((bi / nb) * 0.92, `bloc ${bi} / ${nb} · ${fmtMo(out)}`);
+  // Travaux : liste de PDF à produire
+  const base = m.name.replace(/[^\p{L}\p{N} ._-]/gu, '_'), jobs = [];
+  if (r.action === 'sheets') {
+    // feuillets entièrement vides (hors du polygone) : ignorés
+    const hasTile = async (ox, oy, w, h) => { for (let x = Math.floor(ox / TS); x <= Math.floor((ox + w - 1) / TS); x++) for (let y = Math.floor(oy / TS); y <= Math.floor((oy + h - 1) / TS); y++) if (await dbGet('tiles', `${sid}:0/${z}/${x}/${y}`)) return true; return false; };
+    const empty = new Set();
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (!(await hasTile(o[0] + i * sw, o[1] + j * sh, Math.min(sw, W - i * sw), Math.min(sh, H - j * sh)))) empty.add(j * nx + i);
+    let zi = z; while (zi > m.zmin && Math.max(...dims(zi).slice(0, 2)) > 2048) zi--;
+    const [Wi, Hi, oi] = dims(zi), k = Wi / W;
+    jobs.push({ z: zi, o: oi, W: Wi, H: Hi, name: `${base} - index.pdf`, title: `${m.name} - index des feuillets`,
+      deco: (ctx, X0, Y0) => { // grille et étiquettes des feuillets
+        ctx.save(); ctx.translate(-X0, -Y0); ctx.lineWidth = 2; ctx.strokeStyle = '#d32f2f'; ctx.fillStyle = '#d32f2f';
+        ctx.font = `bold ${Math.max(14, Math.min(sw, sh) * k * 0.18)}px Helvetica, Arial, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+          if (empty.has(j * nx + i)) continue;
+          const x = i * sw * k, y = j * sh * k, w = Math.min(sw, W - i * sw) * k, h = Math.min(sh, H - j * sh) * k;
+          ctx.strokeRect(x, y, w, h); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,255,255,.85)'; const t = String.fromCharCode(65 + j) + (i + 1);
+          ctx.strokeText(t, x + w / 2, y + h / 2); ctx.fillText(t, x + w / 2, y + h / 2); ctx.lineWidth = 2; ctx.strokeStyle = '#d32f2f';
+        }
+        ctx.restore();
+      } });
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      if (empty.has(j * nx + i)) continue;
+      const t = String.fromCharCode(65 + j) + (i + 1);
+      jobs.push({ z, o: [o[0] + i * sw, o[1] + j * sh], W: Math.min(sw, W - i * sw), H: Math.min(sh, H - j * sh), name: `${base} - ${t}.pdf`, title: `${m.name} - feuillet ${t}` });
     }
-    pg.indet('Finalisation du PDF…');
-    page.drawRectangle({ x: ix, y: iy, width: iw, height: ih, borderColor: PDFLib.rgb(0.2, 0.2, 0.2), borderWidth: 0.6 });
-    const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica), fontB = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
-    const safe = (t) => String(t).replace(/[^ -ÿ]/g, '');
-    page.drawText(safe(m.name), { x: mg, y: mg + 26, size: 12, font: fontB });
-    page.drawText(safe(`Échelle 1:${sc.toLocaleString('fr-CA').replace(/\s/g, ' ')} (impression à 100 %) · WGS 84 / Pseudo-Mercator (EPSG:3857) · ${new Date(m.added).toLocaleDateString('fr-CA')}`), { x: mg, y: mg + 13, size: 7.5, font });
-    page.drawText(safe('Sources : ' + (m.attr || '')), { x: mg, y: mg + 2, size: 6.5, font, color: PDFLib.rgb(0.35, 0.35, 0.35) });
-    const nice = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000].find(v => v / mPerPt > 60) || 10000;
-    const bl = nice / mPerPt, bx0 = pw - mg - bl, by0 = mg + 20;
-    page.drawRectangle({ x: bx0, y: by0, width: bl / 2, height: 4, color: PDFLib.rgb(0.1, 0.1, 0.1) });
-    page.drawRectangle({ x: bx0 + bl / 2, y: by0, width: bl / 2, height: 4, color: PDFLib.rgb(1, 1, 1), borderColor: PDFLib.rgb(0.1, 0.1, 0.1), borderWidth: 0.5 });
-    page.drawText(nice >= 1000 ? nice / 1000 + ' km' : nice + ' m', { x: bx0 + bl - 18, y: by0 + 7, size: 7, font });
-    const [lonL, latT] = pxLonLat(o[0] / sc0, o[1] / sc0, z), [lonR, latB] = pxLonLat((o[0] + W) / sc0, (o[1] + H) / sc0, z);
-    const cx = doc.context;
-    const gcs = cx.obj({ Type: 'PROJCS', EPSG: 3857, WKT: PDFLib.PDFString.of(WKT_3857) });
-    const measure = cx.obj({ Type: 'Measure', Subtype: 'GEO', Bounds: [0, 0, 0, 1, 1, 1, 1, 0], LPTS: [0, 0, 0, 1, 1, 1, 1, 0], GPTS: [latB, lonL, latT, lonL, latT, lonR, latB, lonR], GCS: gcs, PDU: ['M', 'SQM', 'DEG'] });
-    page.node.set(PDFName.of('VP'), cx.obj([cx.obj({ Type: 'Viewport', Name: PDFLib.PDFString.of('Carte'), BBox: [ix, iy, ix + iw, iy + ih], Measure: measure })]));
-    doc.setTitle(m.name); doc.setProducer('Groma');
-    const bytes = await doc.save();
-    const file = new Blob([bytes], { type: 'application/pdf' }), name = m.name.replace(/[^\p{L}\p{N} ._-]/gu, '_') + '.pdf';
-    if (await pg.finish('PDF prêt', `${fmtMo(file.size)} · ${nf(W)} × ${nf(H)} px`, 'Partager')) shareBlob(name, file);
+  } else if (r.action === 'light') jobs.push({ z: zr, o: orr, W: Wr, H: Hr, name: `${base}.pdf`, title: m.name });
+  else jobs.push({ z, o, W, H, name: `${base}.pdf`, title: m.name });
+  const totB = jobs.reduce((t, j) => t + Math.ceil(j.W / BLOCK) * Math.ceil(j.H / BLOCK), 0);
+  const pg = progress('Export GeoPDF', `${m.name} · ≈ ${fmtMo(r.action === 'light' ? estR : est)}`);
+  let bi = 0, out = 0; const files = [];
+  try {
+    for (const [jn, j] of jobs.entries()) {
+      if (jobs.length > 1) pg.sub(`${j.title.replace(m.name + ' - ', '')} · PDF ${jn + 1} / ${jobs.length}`);
+      const dpi = Math.max(150, Math.ceil((Math.max(j.W, j.H) * 72) / 14000));
+      const doc = await PDFDocument.create();
+      const iw = (j.W * 72) / dpi, ih = (j.H * 72) / dpi, band = 44, mg = 18, pw = Math.max(iw + 2 * mg, 300), ph = ih + band + 2 * mg;
+      const page = doc.addPage([pw, ph]); const ix = (pw - iw) / 2, iy = mg + band;
+      for (let Y0 = 0; Y0 < j.H; Y0 += BLOCK) for (let X0 = 0; X0 < j.W; X0 += BLOCK) {
+        if (pg.cancelled) { pg.done(); toast('Export annulé'); return; }
+        const bw = Math.min(BLOCK, j.W - X0), bh = Math.min(BLOCK, j.H - Y0);
+        const c = await region(j.z, j.o[0] + X0, j.o[1] + Y0, bw, bh);
+        j.deco?.(c.getContext('2d'), X0, Y0);
+        const jpg = await (await toJpeg(c, 0.93)).arrayBuffer(); out += jpg.byteLength;
+        const img = await doc.embedJpg(jpg);
+        page.drawImage(img, { x: ix + (X0 * 72) / dpi, y: iy + ih - ((Y0 + bh) * 72) / dpi, width: (bw * 72) / dpi, height: (bh * 72) / dpi });
+        c.width = c.height = 1;
+        bi++; pg.set((bi / totB) * 0.95, `${fmtMo(out)} produits`);
+      }
+      page.drawRectangle({ x: ix, y: iy, width: iw, height: ih, borderColor: PDFLib.rgb(0.2, 0.2, 0.2), borderWidth: 0.6 });
+      const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica), fontB = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+      const mPerPt = mppAt(j.z) * (dpi / 72), sc = Math.round(mPerPt / 0.000352778);
+      const safe = (t) => String(t).replace(/[^ -ÿ]/g, '');
+      page.drawText(safe(j.title), { x: mg, y: mg + 26, size: 12, font: fontB });
+      page.drawText(safe(`Échelle 1:${sc.toLocaleString('fr-CA').replace(/\s/g, ' ')} (impression à 100 %) · WGS 84 / Pseudo-Mercator (EPSG:3857) · ${new Date(m.added).toLocaleDateString('fr-CA')}`), { x: mg, y: mg + 13, size: 7.5, font });
+      page.drawText(safe('Sources : ' + (m.attr || '')), { x: mg, y: mg + 2, size: 6.5, font, color: PDFLib.rgb(0.35, 0.35, 0.35) });
+      const nice = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000].find(v => v / mPerPt > 60) || 50000;
+      const bl = nice / mPerPt, bx0 = pw - mg - bl, by0 = mg + 20;
+      page.drawRectangle({ x: bx0, y: by0, width: bl / 2, height: 4, color: PDFLib.rgb(0.1, 0.1, 0.1) });
+      page.drawRectangle({ x: bx0 + bl / 2, y: by0, width: bl / 2, height: 4, color: PDFLib.rgb(1, 1, 1), borderColor: PDFLib.rgb(0.1, 0.1, 0.1), borderWidth: 0.5 });
+      page.drawText(nice >= 1000 ? nice / 1000 + ' km' : nice + ' m', { x: bx0 + bl - 18, y: by0 + 7, size: 7, font });
+      const [lonL, latT] = pxLonLat(j.o[0] / sc0, j.o[1] / sc0, j.z), [lonR, latB] = pxLonLat((j.o[0] + j.W) / sc0, (j.o[1] + j.H) / sc0, j.z);
+      const cx = doc.context;
+      const gcs = cx.obj({ Type: 'PROJCS', EPSG: 3857, WKT: PDFLib.PDFString.of(WKT_3857) });
+      const measure = cx.obj({ Type: 'Measure', Subtype: 'GEO', Bounds: [0, 0, 0, 1, 1, 1, 1, 0], LPTS: [0, 0, 0, 1, 1, 1, 1, 0], GPTS: [latB, lonL, latT, lonL, latT, lonR, latB, lonR], GCS: gcs, PDU: ['M', 'SQM', 'DEG'] });
+      page.node.set(PDFName.of('VP'), cx.obj([cx.obj({ Type: 'Viewport', Name: PDFLib.PDFString.of('Carte'), BBox: [ix, iy, ix + iw, iy + ih], Measure: measure })]));
+      doc.setTitle(j.title); doc.setProducer('Groma');
+      pg.indet(`Finalisation du PDF ${jobs.length > 1 ? (jn + 1) + ' / ' + jobs.length : ''}…`);
+      files.push(new File([await doc.save()], j.name, { type: 'application/pdf' }));
+    }
+    const tot = files.reduce((t, f) => t + f.size, 0); pg.sub(m.name);
+    if (await pg.finish(files.length > 1 ? `${files.length} PDF prêts` : 'PDF prêt', `${fmtMo(tot)}${files.length > 1 ? ' au total' : ''}`, files.length > 1 ? 'Partager tout' : 'Partager')) shareFiles(files);
   } catch (e) { pg.done(); toast('Export impossible : ' + e.message, 5000); }
+}
+// Partage de plusieurs fichiers d'un coup (feuille de partage), sinon téléchargements successifs
+async function shareFiles(files) {
+  if (files.length === 1) return shareBlob(files[0].name, files[0]);
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  for (const f of files) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000); await new Promise(r => setTimeout(r, 500));
+  }
 }
 function drawFeatsOn(ctx, toPx, W, H) {
   for (const pass of ['polygon', 'line']) for (const f of feats) {

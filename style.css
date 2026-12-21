@@ -284,3 +284,5 @@ input.sw:checked::after{transform:translateX(20px)}
 .srow button.small{flex:none;padding:8px 14px;min-height:0;border-radius:10px;font-weight:600}
 .srow button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .srow button.pri:disabled{opacity:.6}
+#modal:has(.expinfo) #mBtns{flex-direction:column}
+#modal:has(.expinfo) #mBtns button{flex:none;width:100%}
