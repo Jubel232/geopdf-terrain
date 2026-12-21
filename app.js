@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.3.1';
+const APP_VERSION = '4.3.2';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -3267,12 +3267,12 @@ async function createMapDialog({ bounds, poly }) {
   }
   if (poly) { settings.lastPoly = poly; saveSettings(); }
   if (!zOpts.length) return toast('Zone trop grande : réduis-la ou trace un polygone plus petit', 4500);
-  const r = await form({ title: 'Créer une carte', html: '<p class="hint">La carte est stockée sur le téléphone en tuiles (rapide à ouvrir, même très détaillée) et utilisable hors ligne. Tu peux l\'exporter en GeoPDF depuis la liste des cartes. Avec le <b>Plan topo</b>, la carte garde les données vectorielles (quelques Mo) et reste nette à tout zoom : le détail choisi plus bas ne compte alors que pour l\'export PDF. Seules les sources dont la licence permet la copie sont proposées.</p>', fields: [
+  const r = await form({ title: 'Créer une carte', html: '<p class="hint">La carte est stockée sur le téléphone en tuiles (rapide à ouvrir, même très détaillée) et utilisable hors ligne. Tu peux l\'exporter en GeoPDF depuis la liste des cartes. Seules les sources dont la licence permet la copie sont proposées.</p><div id="cmVec" class="cmvec"></div>', onChange: (v, body) => cmVecInfo(v, body, B, poly), fields: [
     { id: 'name', label: 'Nom', value: 'Carte ' + new Date().toLocaleDateString('fr-CA') },
     { id: 'base', label: 'Fond', type: 'select', value: baseDef, options: [...okSrc.filter(([, S]) => S.kind === 'base').map(([id, S]) => [id, `${S.name} (détail natif z${S.cmMax ?? S.zmax})`]), ['', 'Aucun (blanc)']] },
     ...okSrc.filter(([, S]) => S.kind === 'overlay').map(([id, S]) => ({ id: 'ov_' + id, label: S.name, type: 'check', value: settings.overlays.includes(id) })),
     { id: 'feats', label: 'Inclure mes éléments visibles', type: 'check', value: true },
-    { id: 'z', label: 'Détail (au-delà du détail natif du fond, l\'image est agrandie)', type: 'select', options: zOpts, value: baseDef === 'vplan' && zOpts.some(o => o[0] === '17') ? '17' : zOpts[0][0] }],
+    { id: 'z', label: 'Détail (au-delà du détail natif du fond, l\'image est agrandie)', type: 'select', options: zOpts, value: zOpts[0][0] }],
     buttons: [{ label: 'Créer', value: 'ok', cls: 'pri', icon: 'check' }] });
   if (!r) return;
   const v = r.values;
@@ -3445,18 +3445,47 @@ async function buildCustomMap({ name, B, poly, z, srcs, withFeats }) {
   if (rr?.action === 'open') { closeMap(); openTileMap(meta); }
   if (rr?.action === 'share') exportTileMapPdf(meta);
 }
+// Superpositions gardées avec une carte vectorielle (dans le cache commun, comme une zone hors ligne)
+const VEC_OV_LEVELS = { cadastre: [15, 16], moto: [6, 15], quad: [6, 15], geod: [11, 16], trq: [5, 11] };
+function vecMapLists(B, poly, ovs) {
+  const v = [], d = []; let o = [];
+  for (let z = 3; z <= VP_MAXD; z++) { if (z === 13) continue; for (const [x, y] of cmTiles(B, poly, z)) v.push(['v', z, x, y]); }
+  for (let z = 3; z <= VP_DEM_MAX; z++) { const set = new Set(); for (const [x, y] of cmTiles(B, poly, z)) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set.add(`${x + a}/${y + b}`); for (const k of set) { const [x, y] = k.split('/').map(Number); d.push(['d', z, x, y]); } }
+  const ids = ovs.filter(id => VEC_OV_LEVELS[id]), lv = {}; for (const id of ids) lv[id] = VEC_OV_LEVELS[id];
+  if (ids.includes('cadastre')) { ids.push('cadl'); lv.cadl = [16, 16]; }
+  if (ids.length) o = tilesFor(ids, B, lv, poly).map(t => ['o', ...t]);
+  return { v, d, o };
+}
+const vecMapEst = (L) => L.v.length * 30e3 + L.d.length * 70e3 + L.o.reduce((t, x) => t + (x[1] === 'cadastre' ? 9e3 : x[1] === 'cadl' ? 4e3 : 2e3), 0);
+function cmVecInfo(v, body, B, poly) {
+  const vec = v.base === 'vplan', zf = body.querySelector('[data-id=z]'), box = body.querySelector('#cmVec'); if (zf) zf.style.display = vec ? 'none' : '';
+  if (!box) return; if (!vec) { box.innerHTML = ''; return; }
+  const ovs = Object.keys(v).filter(k => k.startsWith('ov_') && v[k]).map(k => k.slice(3)), L = vecMapLists(B, poly, ovs), est = vecMapEst(L);
+  box.innerHTML = L.v.length > VP_DL_MAX
+    ? `<b>Zone trop grande pour le Plan topo</b> : ${L.v.length.toLocaleString('fr-CA')} tuiles, le service en permet ${VP_DL_MAX.toLocaleString('fr-CA')} (environ 80 × 80 km). Trace un polygone plus petit.`
+    : `<b>Carte vectorielle ≈ ${fmtMo(est)}</b> · nette à tout zoom, hors ligne${ovs.some(id => VEC_OV_LEVELS[id]) ? ' (superpositions comprises)' : ''}. Le détail ne se choisit qu'à l'export PDF.`;
+}
 // Carte perso vectorielle (Plan topo) : on garde les données (z3–14 sans z13) et le relief (z3–12) de la zone, redessinés à chaque zoom
 async function buildVectorMap({ name, B, poly, srcs, withFeats }) {
   try { await vplanTJ(); } catch { return toast('Plan topo : service injoignable, réessaie plus tard', 5000); }
-  const id = uid(), sid = 'cm_' + id, list = [];
-  for (let z = 3; z <= VP_MAXD; z++) { if (z === 13) continue; for (const [x, y] of cmTiles(B, poly, z)) list.push(['v', z, x, y]); }
-  const nv = list.length;
+  const id = uid(), sid = 'cm_' + id, L = vecMapLists(B, poly, srcs), nv = L.v.length;
   if (nv > VP_DL_MAX) return form({ title: 'Zone trop grande pour le Plan topo', html: `<p>Cette zone demande ${nv.toLocaleString('fr-CA')} tuiles ; le service gratuit qui fournit le Plan topo en permet ${VP_DL_MAX.toLocaleString('fr-CA')} par téléchargement (environ 80 × 80 km). Trace un polygone plus petit, ou fais plusieurs cartes.</p>`, buttons: [{ label: 'OK', value: 'ok', cls: 'pri' }] });
-  for (let z = 3; z <= VP_DEM_MAX; z++) { const set = new Set(); for (const [x, y] of cmTiles(B, poly, z)) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set.add(`${x + a}/${y + b}`); for (const k of set) { const [x, y] = k.split('/').map(Number); list.push(['d', z, x, y]); } }
+  const list = [];
+  { const n = Math.max(L.v.length, L.d.length, L.o.length); for (let i = 0; i < n; i++) for (const a of [L.v, L.d, L.o]) if (i < a.length) list.push(a[i]); } // alterné : tous les serveurs travaillent
+  if (srcs.includes('hydro')) hydroPrefetch(B).catch(() => {});
+  if (srcs.includes('bathy')) bathyPrefetch(B).catch(() => {});
   const pg = progress('Création de la carte', `${name} · Plan topo vectoriel`, 'map'); let done = 0, bytes = 0, fail = 0, idx = 0, vIn = 0;
   const work = async () => {
     while (idx < list.length && !pg.cancelled) {
-      const [kind, z, x, y] = list[idx++], v = kind === 'v', k = `${sid}:${kind}/${z}/${x}/${y}`;
+      const item = list[idx++];
+      if (item[0] === 'o') { // superposition : cache commun (clé habituelle), comme une zone hors ligne
+        const [, oid, i, z, x, y] = item, S = SOURCES[oid], k = tkey(oid, i, z, x, y);
+        try { if (!(await dbGet('tiles', k))) { let blob = null;
+          if (S.vector) blob = textBlob(await fetchArcText(tileUrl(S, i, z, x, y))); else { const r = await fetchTile(S, i, z, x, y); if (r.ok) blob = await r.blob(); }
+          if (blob) { await dbPut('tiles', { k, blob, t: Date.now() }); bytes += blob.size; } } } catch {}
+        done++; if (done % 6 === 0 || done === list.length) pg.set(done / list.length, `${done} / ${list.length} tuiles · ${fmtMo(bytes)}`); continue;
+      }
+      const [kind, z, x, y] = item, v = kind === 'v', k = `${sid}:${kind}/${z}/${x}/${y}`;
       if (v) { while (vIn >= 4) await new Promise(r => setTimeout(r, 20)); vIn++; } // OpenFreeMap : 4 requêtes à la fois
       try {
         let blob = (await dbGet('tiles', tkey(v ? 'vplan' : 'vdem', 0, z, x, y)).catch(() => null))?.blob; // déjà en cache : pas de réseau
@@ -3468,7 +3497,7 @@ async function buildVectorMap({ name, B, poly, srcs, withFeats }) {
   };
   await Promise.all(Array.from({ length: 6 }, work));
   if (pg.cancelled) { pg.done(); await dbDelPrefix('tiles', sid + ':'); return toast('Création annulée'); }
-  if (fail > list.length * 0.5) { pg.done(); await dbDelPrefix('tiles', sid + ':'); return toast('Création impossible : service injoignable (hors ligne ?)', 5000); }
+  if (fail > (L.v.length + L.d.length) * 0.5) { pg.done(); await dbDelPrefix('tiles', sid + ':'); return toast('Création impossible : service injoignable (hors ligne ?)', 5000); }
   pg.indet('Aperçu…');
   const meta = { id, v: 4, vec: true, ts: CM_TS, name, kind: 'tiles', B, poly, zmin: 3, zmax: 17, srcs, withFeats, size: bytes, count: done, added: Date.now(),
     attr: [SOURCES.vplan.attr, ...srcs.map(s => SOURCES[s]?.attr)].filter(Boolean).join(' · '), geo: { crs: { name: 'Web Mercator (vectoriel)' } } };

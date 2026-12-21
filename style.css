@@ -286,3 +286,4 @@ input.sw:checked::after{transform:translateX(20px)}
 .srow button.pri:disabled{opacity:.6}
 #modal:has(.expinfo) #mBtns{flex-direction:column}
 #modal:has(.expinfo) #mBtns button{flex:none;width:100%}
+.cmvec:not(:empty){margin:4px 0 10px;padding:9px 11px;border-radius:10px;background:var(--accbg);font-size:13px;line-height:1.4}
