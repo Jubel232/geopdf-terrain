@@ -137,7 +137,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 @keyframes shine{from{background-position:120% 0}to{background-position:-120% 0}}
 @keyframes indet{0%{left:-40%}100%{left:102%}}
 .prog-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:9px;font-size:12.5px;color:var(--mut)}
-.prog-row b{font-size:15px;color:var(--txt);font-variant-numeric:tabular-nums}
+.prog-row b{flex:none;white-space:nowrap;font-size:15px;color:var(--txt);font-variant-numeric:tabular-nums}
 .prog-row span{text-align:right}
 .prog-btns{display:flex;gap:8px;margin-top:14px}.prog-btns button{flex:1}
 .prog-cancel{background:transparent}

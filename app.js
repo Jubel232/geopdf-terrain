@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.3';
+const APP_VERSION = '4.3.1';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -410,10 +410,10 @@ function progress(title, sub = '', ico = 'doc') {
     indet(msg, canCancel = false) { bar.classList.add('indet'); $('progEta').textContent = msg || ''; btn.disabled = !canCancel || cancelled; },
     done() { el.classList.add('hidden'); },
     // Terminé : bouton d'action (un vrai toucher, nécessaire au partage sur iPhone) ou Fermer
-    finish(title, detail, label) {
+    finish(title, detail, label, ico = 'share') {
       bar.classList.remove('indet'); el.classList.add('ok'); $('progFill').style.width = '100%'; $('progPct').textContent = '100 %';
       $('progTitle').textContent = title; $('progEta').textContent = detail || '';
-      const act = $('progAct'); act.innerHTML = icon('share') + escapeHtml(label); act.classList.remove('hidden');
+      const act = $('progAct'); act.innerHTML = icon(ico) + escapeHtml(label); act.classList.remove('hidden');
       btn.disabled = false; btn.textContent = 'Fermer';
       return new Promise((res) => { act.onclick = () => { el.classList.add('hidden'); res(true); }; btn.onclick = () => { el.classList.add('hidden'); res(false); }; });
     },
@@ -643,9 +643,13 @@ async function loadTile({ e, k, id, i, z, x, y }) {
   const S = SOURCES[id];
   try {
     if (S.mvt) { // fond vectoriel : rendu dans l'app (mémoire limitée à ~80 images)
-      const c = await vplanRaster(z, x, y); if (!c) { e.st = navigator.onLine ? 'err' : 'none'; return; }
-      e.img = c; e.st = 'ok'; vpKeys.push(k);
-      while (vpKeys.length > 80) { const o = vpKeys.shift(), oe = tcache.get(o); if (oe && oe.st === 'ok' && oe !== e) { oe.img.width = 0; tcache.delete(o); } }
+      const o = await vplanRaster(z, x, y); if (!o) { e.st = navigator.onLine ? 'err' : 'none'; return; }
+      e.img = o.c; e.st = 'ok'; vpKeys.push([k, e]);
+      if (o.pending) o.pending.then(async (ok) => { // relief et courbes arrivés : nouvelle image, sans clignotement
+        if (!ok || tcache.get(k) !== e) return; const o2 = await vplanRaster(z, x, y);
+        if (o2 && tcache.get(k) === e) { const old = e.img; e.img = o2.c; old.width = 0; requestDraw(); } else if (o2) o2.c.width = 0;
+      }).catch(() => {});
+      while (vpKeys.length > 90) { const [ok, oe] = vpKeys.shift(); if (tcache.get(ok) === oe) tcache.delete(ok); if (oe.img && oe !== e) oe.img.width = 0; }
       return;
     }
     let blob = (await dbGet('tiles', k))?.blob;
@@ -688,7 +692,7 @@ async function renderList() {
       try { const g = buildGeo(m.geo); const p = g.wgsToPage(lastFix.lon, lastFix.lat); if (g.neat.length >= 3 && pointInPoly(p, g.neat)) here = '<span class="badge here">Vous êtes ici</span>'; } catch {}
     }
     el.innerHTML = `<img alt="" src="${m.thumb || ''}"><div class="meta"><div class="name"></div>
-      <div class="sub">${(m.size / 1048576).toFixed(1).replace('.', ',')} Mo · ${new Date(m.added).toLocaleDateString('fr-CA')}${m.kind === 'tiles' ? ` · carte perso, zoom ${m.zmin}–${m.zmax}` : ''}</div>
+      <div class="sub">${(m.size / 1048576).toFixed(1).replace('.', ',')} Mo · ${new Date(m.added).toLocaleDateString('fr-CA')}${m.vec ? ' · carte vectorielle (Plan topo)' : m.kind === 'tiles' ? ` · carte perso, zoom ${m.zmin}–${m.zmax}` : ''}</div>
       ${m.geo ? `<span class="badge ok">Géoréférencée</span>` : '<span class="badge no">Non géoréférencée</span>'}${here}</div>
       <button class="ib ren" aria-label="Renommer">${icon('edit')}</button><button class="ib shr" aria-label="Partager">${icon('share')}</button><button class="ib del" aria-label="Supprimer">${icon('trash')}</button>`;
     el.querySelector('.name').textContent = m.name;
@@ -701,7 +705,7 @@ async function renderList() {
     el.querySelector('.shr').addEventListener('click', async () => { if (m.kind === 'tiles') return exportTileMapPdf(m); const f = await dbGet('files', m.id); shareBlob(m.name.replace(/[^\p{L}\p{N} ._-]/gu, '_') + '.pdf', new Blob([f.data], { type: 'application/pdf' })); });
     el.querySelector('.del').addEventListener('click', async () => {
       if (!(await confirmBox(`Supprimer « ${m.name} » ?`))) return;
-      await dbDel('maps', m.id); await dbDel('files', m.id); if (m.kind === 'tiles') await dbDelPrefix('tiles', 'cm_' + m.id + ':'); renderList();
+      await dbDel('maps', m.id); await dbDel('files', m.id); if (m.kind === 'tiles') { await dbDelPrefix('tiles', 'cm_' + m.id + ':'); const i = vpStores.findIndex(st => st.p === 'cm_' + m.id); if (i >= 0) vpStores.splice(i, 1); } renderList();
     });
     list.appendChild(el);
   }
@@ -1082,7 +1086,7 @@ function drawTiles() {
   for (const c of [under, over]) { const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height); }
   if (!geoOK()) { $('attrib').textContent = ''; return; }
   const baseId = frame.baseOverride || (settings.base && SOURCES[settings.base] && (frame.type === 'base' || settings.underPdf) ? settings.base : null);
-  const ovs = settings.overlays.filter(id => SOURCES[id]);
+  const ovs = [...new Set([...settings.overlays, ...(frame.extraOv || [])])].filter(id => SOURCES[id]);
   const attr = [];
   if (baseId || ovs.length) {
     const B = viewBounds(), zi = idealZoom();
@@ -1342,6 +1346,13 @@ function draw() {
   if (!geoOK()) return;
   const W = innerWidth, H = innerHeight;
   const pts = [];
+  if (frame.tileMap?.vec) { // carte vectorielle : l'extérieur de la zone est voilé
+    const m = frame.tileMap, ring = m.poly || [[m.B.w, m.B.n], [m.B.e, m.B.n], [m.B.e, m.B.s], [m.B.w, m.B.s]];
+    ctx.beginPath(); ctx.rect(0, 0, W, H); ring.forEach((p, i) => { const q = w2s(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
+    ctx.fillStyle = 'rgba(236,238,241,.78)'; ctx.fill('evenodd');
+    ctx.beginPath(); ring.forEach((p, i) => { const q = w2s(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(31,35,40,.55)'; ctx.stroke();
+  }
   try { drawVplanLabels(ctx); } catch (e) { console.warn(e); }
   try { drawTrq(ctx); } catch (e) { console.warn(e); }
   try { drawCadl(ctx); } catch (e) { console.warn(e); }
@@ -2063,7 +2074,7 @@ async function cadlDrawOn(ctx, z, x, y, toPx) {
 // Données statiques du dépôt (data/hydro) : rapides, discrètes, utilisables hors ligne et dans les cartes perso.
 const HY_G = 0.1;
 let hyMeta = undefined, hyMetaP = null, hyLow = null, hyLowP = null; const hyMem = new Map();
-const onImagery = () => ['esri', 'orthoqc'].includes(frame?.baseOverride ? '' : settings.base);
+const onImagery = () => ['esri', 'orthoqc'].includes(frame?.baseOverride || settings.base);
 function hyLoadMeta() {
   if (hyMetaP) return hyMetaP;
   hyMetaP = fetch('./data/hydro/meta.json').then(r => (r.ok ? r.json() : null)).then(m => { hyMeta = m ? new Set(m.tiles) : null; requestDraw(); return hyMeta; })
@@ -2270,7 +2281,7 @@ const vpMem = new Map(), vpRes = new Map();
 function vpData(z, x, y, local = false) {
   const k = `${z}/${x}/${y}`; let pr = vpMem.get(k); if (pr) return pr;
   pr = (async () => {
-    const dk = tkey('vplan', 0, z, x, y); let blob = (await dbGet('tiles', dk).catch(() => null))?.blob;
+    const dk = tkey('vplan', 0, z, x, y); let blob = (await dbGet('tiles', dk).catch(() => null))?.blob || (await vpLocalGet('v', z, x, y));
     if (!blob && !local && navigator.onLine) {
       await vplanTJ(); const ac = new AbortController(), to = setTimeout(() => ac.abort(), 20000);
       try { const r = await fetchTile(SOURCES.vplan, 0, z, x, y, false, ac.signal); if (r.ok) { blob = await r.blob(); if (settings.cache && blob.size) dbPut('tiles', { k: dk, blob, t: Date.now() }).catch(() => {}); } }
@@ -2288,102 +2299,126 @@ async function vpFind(z, x, y) { // données du niveau z, sinon d'un ancêtre ga
   return null;
 }
 
+// ---- Calculs lourds du relief (ombrage, courbes) : fonctions pures, exécutées dans un Web Worker (sinon sur place)
+function vpDemCalc(px, N, z, lat) { // px : RGBA terrarium → altitudes, ombres (multiplication) et lumière (alpha)
+  const el = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) el[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768;
+  const res = (156543.034 * Math.cos(lat * Math.PI / 180)) / 2 ** z * (256 / N), ex = z <= 7 ? 2.4 : z <= 9 ? 1.7 : z <= 11 ? 1.3 : 1.1;
+  const sh = new Uint8ClampedArray(N * N * 4), hl = new Uint8ClampedArray(N * N * 4);
+  const A = 315 * Math.PI / 180, h = Math.PI / 4, Lx = Math.sin(A) * Math.cos(h), Ly = Math.cos(A) * Math.cos(h), Lz = Math.sin(h);
+  for (let yy = 0; yy < N; yy++) for (let xx = 0; xx < N; xx++) {
+    const i = yy * N + xx, xl = xx > 0 ? i - 1 : i, xr = xx < N - 1 ? i + 1 : i, yu = yy > 0 ? i - N : i, yd = yy < N - 1 ? i + N : i;
+    const gx = ((el[xr] - el[xl]) / ((xr - xl) * res)) * ex, gy = ((el[yu] - el[yd]) / (((yd - yu) / N) * res)) * ex;
+    const hs = (-gx * Lx - gy * Ly + Lz) / Math.sqrt(1 + gx * gx + gy * gy);
+    const s = Math.max(0, Math.min(0.48, (Lz - hs) * 1.05)), l = Math.max(0, Math.min(0.45, (hs - Lz) * 1.3));
+    sh[i * 4] = 255 - s * 167; sh[i * 4 + 1] = 255 - s * 157; sh[i * 4 + 2] = 255 - s * 127; sh[i * 4 + 3] = 255;
+    hl[i * 4] = 255; hl[i * 4 + 1] = 250; hl[i * 4 + 2] = 232; hl[i * 4 + 3] = l * 255;
+  }
+  return { el, sh, hl };
+}
+function vpIsoCalc(E, R, B, RB, N, iv) { // isolignes sur la tuile + 1re colonne/ligne des voisines → [L, n, x0, y0, …] à plat
+  const S = N + 1, G = new Float32Array(S * S);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) G[j * S + i] = E[j * N + i];
+  for (let j = 0; j < N; j++) G[j * S + N] = R ? R[j * N] : E[j * N + N - 1];
+  for (let i = 0; i < N; i++) G[N * S + i] = B ? B[i] : E[(N - 1) * N + i];
+  G[N * S + N] = RB ? RB[0] : G[N * S + N - 1];
+  const Sm = new Float32Array(G); // lissage à l'intérieur seulement : bords bruts, identiques chez la voisine
+  for (let j = 1; j < N; j++) for (let i = 1; i < N; i++) { const o = j * S + i;
+    Sm[o] = (4 * G[o] + 2 * (G[o - 1] + G[o + 1] + G[o - S] + G[o + S]) + G[o - S - 1] + G[o - S + 1] + G[o + S - 1] + G[o + S + 1]) / 16; }
+  const T = { 1: [[3, 2]], 2: [[2, 1]], 3: [[3, 1]], 4: [[0, 1]], 6: [[0, 2]], 7: [[3, 0]], 8: [[3, 0]], 9: [[0, 2]], 11: [[0, 1]], 12: [[3, 1]], 13: [[2, 1]], 14: [[3, 2]] };
+  const levels = new Map(), ek = (i, j, v) => (v ? S * S : 0) + j * S + i;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const v0 = Sm[j * S + i], v1 = Sm[j * S + i + 1], v2 = Sm[(j + 1) * S + i + 1], v3 = Sm[(j + 1) * S + i];
+    const lo = Math.min(v0, v1, v2, v3), hi = Math.max(v0, v1, v2, v3);
+    for (let L = Math.ceil(lo / iv) * iv; L <= hi; L += iv) {
+      const c = (v0 >= L ? 8 : 0) | (v1 >= L ? 4 : 0) | (v2 >= L ? 2 : 0) | (v3 >= L ? 1 : 0); if (c === 0 || c === 15) continue;
+      const P = (e) => {
+        if (e === 0) return [ek(i, j, 0), i + (L - v0) / (v1 - v0) + 0.5, j + 0.5];
+        if (e === 1) return [ek(i + 1, j, 1), i + 1.5, j + (L - v1) / (v2 - v1) + 0.5];
+        if (e === 2) return [ek(i, j + 1, 0), i + (L - v3) / (v2 - v3) + 0.5, j + 1.5];
+        return [ek(i, j, 1), i + 0.5, j + (L - v0) / (v3 - v0) + 0.5];
+      };
+      let pairs = T[c];
+      if (c === 5 || c === 10) { const m = (v0 + v1 + v2 + v3) / 4 >= L; pairs = (c === 5) === m ? [[3, 0], [2, 1]] : [[3, 2], [0, 1]]; }
+      let arr = levels.get(L); if (!arr) levels.set(L, (arr = []));
+      for (const [e1, e2] of pairs) { const p1 = P(e1), p2 = P(e2); arr.push(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]); }
+    }
+  }
+  const out = [];
+  for (const [L, arr] of levels) {
+    const n = arr.length / 6, used = new Uint8Array(n), at = new Map();
+    for (let q = 0; q < n; q++) for (const e of [arr[q * 6], arr[q * 6 + 3]]) { const l = at.get(e); l ? l.push(q) : at.set(e, [q]); }
+    for (let s0 = 0; s0 < n; s0++) {
+      if (used[s0]) continue; used[s0] = 1;
+      const pts = [arr[s0 * 6 + 1], arr[s0 * 6 + 2], arr[s0 * 6 + 4], arr[s0 * 6 + 5]];
+      for (const dir of [1, 0]) {
+        let key = dir ? arr[s0 * 6 + 3] : arr[s0 * 6];
+        for (;;) { const l = at.get(key); let nx = -1; if (l) for (const q of l) if (!used[q]) { nx = q; break; } if (nx < 0) break; used[nx] = 1;
+          const fwd = arr[nx * 6] === key, px = fwd ? arr[nx * 6 + 4] : arr[nx * 6 + 1], py = fwd ? arr[nx * 6 + 5] : arr[nx * 6 + 2]; key = fwd ? arr[nx * 6 + 3] : arr[nx * 6];
+          if (dir) pts.push(px, py); else pts.unshift(px, py); }
+      }
+      if (pts.length < 6) continue;
+      const sm = [pts[0], pts[1]]; for (let q = 0; q < pts.length - 2; q += 2) { const x0 = pts[q], y0 = pts[q + 1], x1 = pts[q + 2], y1 = pts[q + 3]; sm.push(0.75 * x0 + 0.25 * x1, 0.75 * y0 + 0.25 * y1, 0.25 * x0 + 0.75 * x1, 0.25 * y0 + 0.75 * y1); }
+      sm.push(pts[pts.length - 2], pts[pts.length - 1]);
+      out.push(L, sm.length / 2, ...sm);
+    }
+  }
+  return new Float32Array(out);
+}
+let vpWk = null, vpWkid = 0; const vpWkcb = new Map();
+function vpWork(op, a, tr = []) {
+  if (vpWk === null) {
+    try {
+      const src = `${vpDemCalc.toString()}\n${vpIsoCalc.toString()}\nonmessage=(e)=>{const{id,op,a}=e.data;try{if(op==='dem'){const r=vpDemCalc(a.px,a.N,a.z,a.lat);postMessage({id,r},[r.el.buffer,r.sh.buffer,r.hl.buffer]);}else{const r=vpIsoCalc(a.E,a.R,a.B,a.RB,a.N,a.iv);postMessage({id,r},[r.buffer]);}}catch(err){postMessage({id,err:String(err)});}};`;
+      vpWk = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      vpWk.onmessage = (e) => { const cb = vpWkcb.get(e.data.id); vpWkcb.delete(e.data.id); if (cb) e.data.err ? cb[1](new Error(e.data.err)) : cb[0](e.data.r); };
+      vpWk.onerror = () => { vpWk = false; for (const [, cb] of vpWkcb) cb[1](new Error('worker')); vpWkcb.clear(); };
+    } catch { vpWk = false; }
+  }
+  if (!vpWk) return Promise.resolve(op === 'dem' ? vpDemCalc(a.px, a.N, a.z, a.lat) : vpIsoCalc(a.E, a.R, a.B, a.RB, a.N, a.iv));
+  return new Promise((res, rej) => { const id = ++vpWkid; vpWkcb.set(id, [res, rej]); vpWk.postMessage({ id, op, a }, tr); });
+}
+// Magasins locaux des cartes perso vectorielles (données gardées sous leur propre préfixe)
+const vpStores = [];
+async function vpLocalGet(kind, z, x, y) {
+  const n = 2 ** z, w = tLon(x, n), e = tLon(x + 1, n), no = tLat(y, n), so = tLat(y + 1, n);
+  for (const st of vpStores) { const B = st.B; if (e < B.w || w > B.e || so > B.n || no < B.s) continue;
+    const r = await dbGet('tiles', `${st.p}:${kind}/${z}/${x}/${y}`).catch(() => null); if (r) return r.blob; }
+  return null;
+}
 // ---- Relief ombré (Terrain Tiles « terrarium », ~30 m) : ombres froides en multiplication, lumière douce du nord-ouest
-const vpDem = new Map();
+const vpDem = new Map(), vpDemDone = new Map();
 function vpShade(z, x, y) {
   const k = `${z}/${x}/${y}`; let pr = vpDem.get(k); if (pr) return pr;
   pr = (async () => {
-    const dk = tkey('vdem', 0, z, x, y); let blob = (await dbGet('tiles', dk).catch(() => null))?.blob;
+    const dk = tkey('vdem', 0, z, x, y); let blob = (await dbGet('tiles', dk).catch(() => null))?.blob || (await vpLocalGet('d', z, x, y));
     if (!blob && navigator.onLine) { const r = await fetch(tileUrl(SOURCES.vdem, 0, z, x, y), { mode: 'cors' }); if (r.ok) { blob = await r.blob(); if (settings.cache) dbPut('tiles', { k: dk, blob, t: Date.now() }).catch(() => {}); } }
     if (!blob) return null;
     const bm = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).catch(() => createImageBitmap(blob));
     const N = bm.width, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bm, 0, 0); bm.close?.();
-    const d = g.getImageData(0, 0, N, N).data, el = new Float32Array(N * N);
-    for (let i = 0; i < N * N; i++) el[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
-    const lat = tLat(y + 0.5, 2 ** z), res = (156543.034 * Math.cos(lat * D2R)) / 2 ** z * (256 / N);
-    const ex = z <= 7 ? 2.4 : z <= 9 ? 1.7 : z <= 11 ? 1.3 : 1.1; // exagération : plus marquée à petite échelle
-    const out = g.createImageData(N, N), o = out.data, hlA = new Float32Array(N * N);
-    const A = 315 * D2R, h = 45 * D2R, Lx = Math.sin(A) * Math.cos(h), Ly = Math.cos(A) * Math.cos(h), Lz = Math.sin(h); // lumière du nord-ouest
-    for (let yy = 0; yy < N; yy++) for (let xx = 0; xx < N; xx++) {
-      const i = yy * N + xx, xl = xx > 0 ? i - 1 : i, xr = xx < N - 1 ? i + 1 : i, yu = yy > 0 ? i - N : i, yd = yy < N - 1 ? i + N : i;
-      const gx = ((el[xr] - el[xl]) / ((xr - xl) * res)) * ex, gy = ((el[yu] - el[yd]) / (((yd - yu) / N) * res)) * ex; // pentes vers l'est et vers le nord
-      const hs = (-gx * Lx - gy * Ly + Lz) / Math.sqrt(1 + gx * gx + gy * gy); // éclairement (plat = sin 45°)
-      const sh = Math.max(0, Math.min(0.48, (Lz - hs) * 1.05)); hlA[i] = Math.max(0, Math.min(0.45, (hs - Lz) * 1.3));
-      // multiplication : blanc = sans effet ; ombres bleu-gris ; la lumière (jaune très pâle) est ajoutée à part en « screen »
-      o[i * 4] = 255 - sh * (255 - 88); o[i * 4 + 1] = 255 - sh * (255 - 98); o[i * 4 + 2] = 255 - sh * (255 - 128); o[i * 4 + 3] = 255;
-    }
-    g.putImageData(out, 0, 0);
-    const hc = document.createElement('canvas'); hc.width = hc.height = N; const hx = hc.getContext('2d'), hd = hx.createImageData(N, N);
-    for (let i = 0; i < N * N; i++) { hd.data[i * 4] = 255; hd.data[i * 4 + 1] = 250; hd.data[i * 4 + 2] = 232; hd.data[i * 4 + 3] = hlA[i] * 255; }
-    hx.putImageData(hd, 0, 0);
-    for (let i = 0; i < N * N; i++) el[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768; // altitudes (pour les courbes)
-    return { sh: c, hl: hc, el, N };
+    const px = g.getImageData(0, 0, N, N).data;
+    const r = await vpWork('dem', { px, N, z, lat: tLat(y + 0.5, 2 ** z) }, [px.buffer]);
+    g.putImageData(new ImageData(r.sh, N, N), 0, 0);
+    const hc = document.createElement('canvas'); hc.width = hc.height = N; hc.getContext('2d').putImageData(new ImageData(r.hl, N, N), 0, 0);
+    const v = { sh: c, hl: hc, el: r.el, N }; vpDemDone.set(k, v); if (vpDemDone.size > 40) vpDemDone.delete(vpDemDone.keys().next().value);
+    return v;
   })().catch(() => null);
   vpDem.set(k, pr); pr.then(v => { if (!v) vpDem.delete(k); });
   if (vpDem.size > 40) vpDem.delete(vpDem.keys().next().value);
   return pr;
 }
-
-// ---- Courbes de niveau : isolignes (marching squares) sur le MNE, raccordées aux tuiles voisines, lissées
-const vpIso = new Map();
+// ---- Courbes de niveau : isolignes sur le MNE, raccordées aux tuiles voisines, lissées
+const vpIso = new Map(), vpIsoDone = new Map();
 const vpInterval = (z) => (z < 10 ? 0 : z < 12 ? 50 : z < 13 ? 20 : 10); // équidistance (m) selon le zoom affiché
 function vpContours(dz, hx, hy, iv) {
   const k = `${dz}/${hx}/${hy}/${iv}`; let pr = vpIso.get(k); if (pr) return pr;
   pr = (async () => {
     const [a, r, b, rb] = await Promise.all([vpShade(dz, hx, hy), vpShade(dz, hx + 1, hy), vpShade(dz, hx, hy + 1), vpShade(dz, hx + 1, hy + 1)]);
-    if (!a) return null;
-    const N = a.N, S = N + 1, G = new Float32Array(S * S), E = a.el;
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) G[j * S + i] = E[j * N + i];
-    for (let j = 0; j < N; j++) G[j * S + N] = r && r.N === N ? r.el[j * N] : E[j * N + N - 1];
-    for (let i = 0; i < N; i++) G[N * S + i] = b && b.N === N ? b.el[i] : E[(N - 1) * N + i];
-    G[N * S + N] = rb && rb.N === N ? rb.el[0] : G[N * S + N - 1];
-    // lissage léger à l'intérieur seulement (les bords restent bruts, identiques à ceux des voisines → courbes continues)
-    const Sm = new Float32Array(G);
-    for (let j = 1; j < N; j++) for (let i = 1; i < N; i++) { const o = j * S + i;
-      Sm[o] = (4 * G[o] + 2 * (G[o - 1] + G[o + 1] + G[o - S] + G[o + S]) + G[o - S - 1] + G[o - S + 1] + G[o + S - 1] + G[o + S + 1]) / 16; }
-    const lines = [];
-    const levels = new Map(); // niveau → segments [k1, x1, y1, k2, x2, y2]
-    const ek = (i, j, v) => (v ? S * S : 0) + j * S + i; // arête horizontale (i,j)→(i+1,j) ou verticale (i,j)→(i,j+1)
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const v0 = Sm[j * S + i], v1 = Sm[j * S + i + 1], v2 = Sm[(j + 1) * S + i + 1], v3 = Sm[(j + 1) * S + i];
-      const lo = Math.min(v0, v1, v2, v3), hi = Math.max(v0, v1, v2, v3);
-      for (let L = Math.ceil(lo / iv) * iv; L <= hi; L += iv) {
-        if (L === lo && L === hi) continue;
-        const c = (v0 >= L ? 8 : 0) | (v1 >= L ? 4 : 0) | (v2 >= L ? 2 : 0) | (v3 >= L ? 1 : 0); if (c === 0 || c === 15) continue;
-        const P = (e) => { // point sur l'arête e (0 haut, 1 droite, 2 bas, 3 gauche) de la cellule
-          if (e === 0) { const t = (L - v0) / (v1 - v0); return [ek(i, j, 0), i + t + 0.5, j + 0.5]; }
-          if (e === 1) { const t = (L - v1) / (v2 - v1); return [ek(i + 1, j, 1), i + 1.5, j + t + 0.5]; }
-          if (e === 2) { const t = (L - v3) / (v2 - v3); return [ek(i, j + 1, 0), i + t + 0.5, j + 1.5]; }
-          const t = (L - v0) / (v3 - v0); return [ek(i, j, 1), i + 0.5, j + t + 0.5];
-        };
-        const T = { 1: [[3, 2]], 2: [[2, 1]], 3: [[3, 1]], 4: [[0, 1]], 6: [[0, 2]], 7: [[3, 0]], 8: [[3, 0]], 9: [[0, 2]], 11: [[0, 1]], 12: [[3, 1]], 13: [[2, 1]], 14: [[3, 2]] };
-        let pairs = T[c];
-        if (c === 5 || c === 10) { const m = (v0 + v1 + v2 + v3) / 4 >= L; pairs = (c === 5) === m ? [[3, 0], [2, 1]] : [[3, 2], [0, 1]]; }
-        let arr = levels.get(L); if (!arr) levels.set(L, (arr = []));
-        for (const [e1, e2] of pairs) { const p1 = P(e1), p2 = P(e2); arr.push(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]); }
-      }
-    }
-    // raccord des segments en polylignes
-    for (const [L, arr] of levels) {
-      const n = arr.length / 6, used = new Uint8Array(n), at = new Map();
-      for (let s = 0; s < n; s++) for (const e of [arr[s * 6], arr[s * 6 + 3]]) { const l = at.get(e); l ? l.push(s) : at.set(e, [s]); }
-      for (let s0 = 0; s0 < n; s0++) {
-        if (used[s0]) continue; used[s0] = 1;
-        const pts = [arr[s0 * 6 + 1], arr[s0 * 6 + 2], arr[s0 * 6 + 4], arr[s0 * 6 + 5]];
-        for (const dir of [1, 0]) { // prolonge par la fin, puis par le début
-          let key = dir ? arr[s0 * 6 + 3] : arr[s0 * 6];
-          for (;;) { const nx = (at.get(key) || []).find(q => !used[q]); if (nx === undefined) break; used[nx] = 1;
-            const fwd = arr[nx * 6] === key, px = fwd ? arr[nx * 6 + 4] : arr[nx * 6 + 1], py = fwd ? arr[nx * 6 + 5] : arr[nx * 6 + 2]; key = fwd ? arr[nx * 6 + 3] : arr[nx * 6];
-            if (dir) pts.push(px, py); else pts.unshift(px, py); }
-        }
-        if (pts.length < 6) continue;
-        // lissage Chaikin (une passe), extrémités conservées
-        const sm = [pts[0], pts[1]]; for (let q = 0; q < pts.length - 2; q += 2) { const x0 = pts[q], y0 = pts[q + 1], x1 = pts[q + 2], y1 = pts[q + 3]; sm.push(0.75 * x0 + 0.25 * x1, 0.75 * y0 + 0.25 * y1, 0.25 * x0 + 0.75 * x1, 0.25 * y0 + 0.75 * y1); }
-        sm.push(pts[pts.length - 2], pts[pts.length - 1]);
-        lines.push({ L, pts: sm });
-      }
-    }
-    return { N, lines };
+    if (!a) return null; const N = a.N, ok = (t) => (t && t.N === N ? t.el.slice() : null);
+    const f = await vpWork('iso', { E: a.el.slice(), R: ok(r), B: ok(b), RB: ok(rb), N, iv });
+    const lines = []; for (let i = 0; i < f.length;) { const L = f[i], n = f[i + 1]; lines.push({ L, pts: f.subarray(i + 2, i + 2 + 2 * n) }); i += 2 + 2 * n; }
+    const v = { N, lines }; vpIsoDone.set(k, v); if (vpIsoDone.size > 30) vpIsoDone.delete(vpIsoDone.keys().next().value);
+    return v;
   })().catch(() => null);
   vpIso.set(k, pr); pr.then(v => { if (!v) vpIso.delete(k); });
   if (vpIso.size > 30) vpIso.delete(vpIso.keys().next().value);
@@ -2499,25 +2534,29 @@ const VP_RS = 512;
 async function vplanRaster(z, x, y) {
   const zd = Math.min(z, VP_MAXD), d0 = z - zd, r = await vpFind(zd, x >> d0, y >> d0); if (!r) return null;
   const c = document.createElement('canvas'); c.width = c.height = VP_RS; const ctx = c.getContext('2d');
-  await vplanDraw(ctx, r, z, x, y, VP_RS, VP_RS / 256);
-  return c;
+  const { pending } = await vplanDraw(ctx, r, z, x, y, VP_RS, VP_RS / 256, false); // le plan d'abord ; relief et courbes dès qu'ils sont prêts
+  return { c, pending };
 }
-// Dessine la tuile (z,x,y) dans un carré de taille R px à partir des données r ; q = px par px écran
-async function vplanDraw(ctx, r, z, x, y, R, q) {
+// Dessine la tuile (z,x,y) dans un carré de taille R px à partir des données r ; q = px par px écran.
+// wait = false : n'attend pas le relief (renvoie une promesse qui se résout quand il est prêt)
+async function vplanDraw(ctx, r, z, x, y, R, q, wait = true) {
   const dt = z - r.z, k = 2 ** dt, s = (R * k) / r.t.ext;
   const tx = -(x - (r.x << dt)) * R, ty = -(y - (r.y << dt)) * R, A = [s, tx, ty];
   const P = vpPaint(ctx, r.t.L, A, z, q, R, R);
   // relief : tuile MNE la plus proche (≤ z12), agrandie en douceur
-  const dz = Math.max(3, Math.min(z, VP_DEM_MAX)), dd = z - dz, hx = x >> dd, hy = y >> dd, sh = await vpShade(dz, hx, hy);
+  const dz = Math.max(3, Math.min(z, VP_DEM_MAX)), dd = z - dz, hx = x >> dd, hy = y >> dd, iv = vpInterval(z);
+  let sh = vpDemDone.get(`${dz}/${hx}/${hy}`), C = iv ? vpIsoDone.get(`${dz}/${hx}/${hy}/${iv}`) : null, pending = null;
+  if (wait) { sh = await vpShade(dz, hx, hy); if (sh && iv) C = await vpContours(dz, hx, hy, iv); }
+  else if (!sh || (iv && !C)) pending = (async () => { const s2 = await vpShade(dz, hx, hy); if (s2 && iv) await vpContours(dz, hx, hy, iv); return !!s2; })();
   if (sh) {
     const kk = 2 ** dd, N = sh.sh.width, sub = N / kk, sx = (x - (hx << dd)) * sub, sy = (y - (hy << dd)) * sub, fade = z >= 16 ? 0.45 : z >= 15 ? 0.7 : 1;
     ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.globalAlpha = fade;
     ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(sh.sh, sx, sy, sub, sub, 0, 0, R, R);
     ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = fade * 0.55; ctx.drawImage(sh.hl, sx, sy, sub, sub, 0, 0, R, R); ctx.restore();
-    const iv = vpInterval(z);
-    if (iv) { const C = await vpContours(dz, hx, hy, iv); if (C) vpDrawContours(ctx, C, sx, sy, R / sub, z, q, R); }
+    if (C) vpDrawContours(ctx, C, sx, sy, R / sub, z, q, R);
   }
   vpPaint2(ctx, r.t.L, P, z, q);
+  return { pending }; // (objet : une promesse renvoyée telle quelle serait attendue)
 }
 
 // ---- Étiquettes (dessinées à l'écran, toujours à l'endroit, avec gestion des collisions)
@@ -2531,9 +2570,9 @@ function vpLabelCands(T) { // candidats d'une tuile de données, calculés une s
   const RC = { motorway: [9, 60], trunk: [9, 61], primary: [11, 62], secondary: [12, 64], tertiary: [13, 66], minor: [14.5, 70], service: [16, 74], track: [14.5, 72], path: [15.5, 76] };
   for (const f of t.transportation_name?.feats || []) { const c = RC[f.p.class]; if (!c || f.type !== 2) continue;
     const ref = f.p.ref ? String(f.p.ref).split(';')[0] : '', n = nm(f.p);
-    if (ref && ['motorway', 'trunk', 'primary', 'secondary'].includes(f.p.class)) out.push({ k: 'ref', t: ref, pri: c[1] - 5, minz: c[0] - 1, cls: f.p.class, line: f.r });
-    if (n && n !== ref) out.push({ k: 'rd', t: n, pri: c[1], minz: c[0] + 1, cls: f.p.class, size: f.p.class === 'path' || f.p.class === 'track' ? 9.5 : 10, line: f.r }); }
-  for (const f of t.waterway?.feats || []) { if (f.type !== 2 || !nm(f.p) || !['river', 'canal', 'stream'].includes(f.p.class)) continue; out.push({ k: 'rv', t: nm(f.p), pri: f.p.class === 'stream' ? 82 : 56, minz: f.p.class === 'stream' ? 14.5 : 11.5, size: 10.5, line: f.r }); }
+    if (ref && ['motorway', 'trunk', 'primary', 'secondary'].includes(f.p.class)) out.push({ k: 'ref', t: ref, pri: c[1] - 5, minz: c[0] - 1, cls: f.p.class, line: f.r, bb: f.bb });
+    if (n && n !== ref) out.push({ k: 'rd', t: n, pri: c[1], minz: c[0] + 1, cls: f.p.class, size: f.p.class === 'path' || f.p.class === 'track' ? 9.5 : 10, line: f.r, bb: f.bb }); }
+  for (const f of t.waterway?.feats || []) { if (f.type !== 2 || !nm(f.p) || !['river', 'canal', 'stream'].includes(f.p.class)) continue; out.push({ k: 'rv', t: nm(f.p), pri: f.p.class === 'stream' ? 82 : 56, minz: f.p.class === 'stream' ? 14.5 : 11.5, size: 10.5, line: f.r, bb: f.bb }); }
   return (T.lab = out.sort((a, b) => a.pri - b.pri));
 }
 // Passe d'étiquettes : list = [{t, M}] (M : affine données→px), clip = [x0,y0,x1,y1], noWater : noms d'eau déjà fournis par la couche Noms des lacs
@@ -2545,36 +2584,40 @@ function vpLabelPass(ctx, list, zi, clip, noWater, collide = true) {
   const all = []; for (const it of list) for (const c of vpLabelCands(it.t)) if (zi >= c.minz && !(noWater && (c.k === 'wn' || c.k === 'rv'))) all.push([c, it.M]);
   all.sort((a, b) => a[0].pri - b[0].pri);
   ctx.save(); ctx.lineJoin = 'round'; ctx.textBaseline = 'middle';
+  let curF = '', curL = '', nLines = 0;
+  const setF = (f, l) => { if (f !== curF) { ctx.font = f; curF = f; } if (l !== curL) { try { ctx.letterSpacing = l; } catch {} curL = l; } return ctx; };
   for (const [c, M] of all) {
     const P = (X, Y) => [M[0] * X + M[1] * Y + M[2], M[3] * X + M[4] * Y + M[5]];
     if (c.pt) {
       const [x, y] = P(c.pt[0], c.pt[1]); if (!inClip(x, y)) continue;
       if (c.k === 'pl') {
         const small = ['suburb', 'quarter', 'neighbourhood'].includes(c.cls), it = ['locality', 'isolated_dwelling', 'island'].includes(c.cls);
-        const txt = small ? c.t.toUpperCase() : c.t; ctx.font = `${it ? 'italic ' : ''}${c.wt} ${c.size}px ${VP_FONT}`; try { ctx.letterSpacing = small ? '1.2px' : '0.2px'; } catch {}
-        const w = ctx.measureText(txt).width, b = [x - w / 2 - 3, y - c.size * 0.7, x + w / 2 + 3, y + c.size * 0.7];
-        if (!inBox(b) || (collide && hit(b)) || near(c.t, x, y, 400)) continue; boxes.push(b); (placed.get(c.t) || placed.set(c.t, []).get(c.t)).push([x, y]);
+        const txt = small ? c.t.toUpperCase() : c.t, font = `${it ? 'italic ' : ''}${c.wt} ${c.size}px ${VP_FONT}`, ls = small ? '1.2px' : '0.2px';
+        const w = c.w ?? (c.w = setF(font, ls).measureText(txt).width), b = [x - w / 2 - 3, y - c.size * 0.7, x + w / 2 + 3, y + c.size * 0.7];
+        if (!inBox(b) || (collide && hit(b)) || near(c.t, x, y, 400)) continue; boxes.push(b); setF(font, ls); (placed.get(c.t) || placed.set(c.t, []).get(c.t)).push([x, y]);
         ctx.textAlign = 'center'; ctx.lineWidth = c.size >= 14 ? 4 : 3.2; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.strokeText(txt, x, y);
         ctx.fillStyle = small ? '#6d6862' : it ? '#5a5650' : c.cls === 'city' ? '#2b2926' : '#36332f'; ctx.fillText(txt, x, y);
       } else if (c.k === 'pk') {
-        ctx.font = `500 ${c.size}px ${VP_FONT}`; try { ctx.letterSpacing = '0.2px'; } catch {}
-        const ele = c.ele ? `${Math.round(c.ele)} m` : '', w = Math.max(ctx.measureText(c.t).width, ele ? ctx.measureText(ele).width * 0.9 : 0);
-        const b = [x - 6, y - 7, x + 9 + w, y + (ele ? 16 : 7)]; if (!inBox(b) || (collide && hit(b)) || near(c.t, x, y, 300)) continue; boxes.push(b); (placed.get(c.t) || placed.set(c.t, []).get(c.t)).push([x, y]);
+        const font = `500 ${c.size}px ${VP_FONT}`, ele = c.ele ? `${Math.round(c.ele)} m` : '';
+        const w = c.w ?? (setF(font, '0.2px'), c.w = Math.max(ctx.measureText(c.t).width, ele ? ctx.measureText(ele).width * 0.9 : 0));
+        const b = [x - 6, y - 7, x + 9 + w, y + (ele ? 16 : 7)]; if (!inBox(b) || (collide && hit(b)) || near(c.t, x, y, 300)) continue; boxes.push(b); setF(font, '0.2px'); (placed.get(c.t) || placed.set(c.t, []).get(c.t)).push([x, y]);
         ctx.beginPath(); ctx.moveTo(x, y - 4.5); ctx.lineTo(x + 4.5, y + 3.5); ctx.lineTo(x - 4.5, y + 3.5); ctx.closePath(); ctx.fillStyle = '#7d5f43'; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 2; ctx.stroke(); ctx.fill();
         ctx.textAlign = 'left'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.strokeText(c.t, x + 8, y - (ele ? 2 : 0)); ctx.fillStyle = '#5e4630'; ctx.fillText(c.t, x + 8, y - (ele ? 2 : 0));
-        if (ele) { ctx.font = `400 ${c.size - 1.5}px ${VP_FONT}`; ctx.strokeText(ele, x + 8, y + 9.5); ctx.fillStyle = '#7d6650'; ctx.fillText(ele, x + 8, y + 9.5); }
+        if (ele) { setF(`400 ${c.size - 1.5}px ${VP_FONT}`, '0.2px'); ctx.strokeText(ele, x + 8, y + 9.5); ctx.fillStyle = '#7d6650'; ctx.fillText(ele, x + 8, y + 9.5); }
       } else if (c.k === 'wn') {
-        ctx.font = `italic 500 ${c.size}px ${VP_FONT}`; try { ctx.letterSpacing = '0.3px'; } catch {}
-        const w = ctx.measureText(c.t).width, b = [x - w / 2 - 2, y - 7, x + w / 2 + 2, y + 7]; if (!inBox(b) || (collide && hit(b)) || near(c.t, x, y, 300)) continue; boxes.push(b); (placed.get(c.t) || placed.set(c.t, []).get(c.t)).push([x, y]);
+        const font = `italic 500 ${c.size}px ${VP_FONT}`, w = c.w ?? (c.w = setF(font, '0.3px').measureText(c.t).width), b = [x - w / 2 - 2, y - 7, x + w / 2 + 2, y + 7];
+        if (!inBox(b) || (collide && hit(b)) || near(c.t, x, y, 300)) continue; boxes.push(b); setF(font, '0.3px'); (placed.get(c.t) || placed.set(c.t, []).get(c.t)).push([x, y]);
         ctx.textAlign = 'center'; ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.strokeText(c.t, x, y); ctx.fillStyle = '#2f6fa8'; ctx.fillText(c.t, x, y);
       }
       continue;
     }
     // étiquettes de lignes : un tronçon presque droit assez long pour le texte, le plus près du centre
     const water = c.k === 'rv', isRef = c.k === 'ref';
-    if (isRef) ctx.font = `700 9.5px ${VP_FONT}`; else ctx.font = `${water ? 'italic 500' : '500'} ${c.size}px ${VP_FONT}`;
-    try { ctx.letterSpacing = isRef ? '0px' : water ? '0.6px' : '0.15px'; } catch {}
-    const tw = ctx.measureText(c.t).width, need = isRef ? 4 : tw + 14, cxs = (clip[0] + clip[2]) / 2, cys = (clip[1] + clip[3]) / 2;
+    if (c.bb) { const xs = [], ys = []; for (const [X, Y] of [[c.bb[0], c.bb[1]], [c.bb[2], c.bb[1]], [c.bb[0], c.bb[3]], [c.bb[2], c.bb[3]]]) { const q = P(X, Y); xs.push(q[0]); ys.push(q[1]); }
+      if (Math.max(...xs) < clip[0] || Math.min(...xs) > clip[2] || Math.max(...ys) < clip[1] || Math.min(...ys) > clip[3]) continue; }
+    if (++nLines > 260) continue;
+    const font = isRef ? `700 9.5px ${VP_FONT}` : `${water ? 'italic 500' : '500'} ${c.size}px ${VP_FONT}`, ls = isRef ? '0px' : water ? '0.6px' : '0.15px';
+    const tw = c.w ?? (c.w = setF(font, ls).measureText(c.t).width); setF(font, ls); const need = isRef ? 4 : tw + 14, cxs = (clip[0] + clip[2]) / 2, cys = (clip[1] + clip[3]) / 2;
     let best = null;
     for (const r of c.line) {
       const pts = []; const st = Math.max(2, 2 * Math.floor(r.length / 600)); for (let i = 0; i < r.length; i += st) pts.push(P(r[i], r[i + 1]));
@@ -2611,7 +2654,7 @@ const vpAff = (tz, tx, ty, ext, proj) => { // affine exacte (Mercator) données 
   const n = 2 ** tz, g = (X, Y) => proj(tLon(tx + X / ext, n), tLat(ty + Y / ext, n)), o = g(0, 0), a = g(ext, 0), b = g(0, ext);
   return [(a[0] - o[0]) / ext, (b[0] - o[0]) / ext, o[0], (a[1] - o[1]) / ext, (b[1] - o[1]) / ext, o[1]];
 };
-const vplanOn = () => (frame?.baseOverride ? false : settings.base === 'vplan' && (frame?.type === 'base' || settings.underPdf));
+const vplanOn = () => (frame?.baseOverride ? frame.baseOverride === 'vplan' : settings.base === 'vplan' && (frame?.type === 'base' || settings.underPdf));
 function drawVplanLabels(ctx) {
   if (!vplanOn() || !geoOK()) return;
   const zi = idealZoom(); if (zi < 4) return;
@@ -3071,6 +3114,10 @@ async function runDownload(zone, list) {
   dlAbort = false; let done = 0, ok = 0, fail = 0, bytes = 0, blocked = new Set();
   $('dlPanel').classList.remove('hidden');
   const upd = () => { $('dlText').textContent = `« ${zone.name} » : ${done}/${list.length} tuiles · ${(bytes / 1048576).toFixed(1).replace('.', ',')} Mo${fail ? ` · ${fail} échecs` : ''}`; $('dlBar').style.width = (100 * done / list.length) + '%'; };
+  { // Plan topo : ses tuiles (4 à la fois) alternent avec les autres pour garder tous les téléchargements occupés
+    const a = list.filter(t => t[0] === 'vplan'), b = list.filter(t => t[0] !== 'vplan');
+    if (a.length && b.length) { list = []; const r = Math.max(1, Math.round(b.length / a.length)); let j = 0; for (const t of a) { list.push(t); for (let k = 0; k < r && j < b.length; k++) list.push(b[j++]); } while (j < b.length) list.push(b[j++]); }
+  }
   let idx = 0, vpIn = 0, vpBytes = 0;
   const worker = async () => {
     while (idx < list.length && !dlAbort) {
@@ -3194,6 +3241,7 @@ const CM_MAX_TILES = 60000;
 const dbDelPrefix = (st, prefix) => tx(st, 'readwrite', s => s.delete(IDBKeyRange.bound(prefix, prefix + '￿')));
 
 function registerCustomSource(m) {
+  if (m.vec) { if (!vpStores.some(st => st.p === 'cm_' + m.id)) vpStores.push({ p: 'cm_' + m.id, B: m.B }); return; }
   SOURCES['cm_' + m.id] = { short: 'Carte perso', zc: '#37474f', name: m.name, kind: 'base', zmin: m.zmin, zmax: m.zmax, dl: false, local: true, urls: [''], attr: 'Carte perso · ' + (m.attr || '') };
 }
 function cmTiles(B, poly, z) {
@@ -3219,7 +3267,7 @@ async function createMapDialog({ bounds, poly }) {
   }
   if (poly) { settings.lastPoly = poly; saveSettings(); }
   if (!zOpts.length) return toast('Zone trop grande : réduis-la ou trace un polygone plus petit', 4500);
-  const r = await form({ title: 'Créer une carte', html: '<p class="hint">La carte est stockée sur le téléphone en tuiles (rapide à ouvrir, même très détaillée) et utilisable hors ligne. Tu peux l\'exporter en GeoPDF depuis la liste des cartes. Seules les sources dont la licence permet la copie sont proposées.</p>', fields: [
+  const r = await form({ title: 'Créer une carte', html: '<p class="hint">La carte est stockée sur le téléphone en tuiles (rapide à ouvrir, même très détaillée) et utilisable hors ligne. Tu peux l\'exporter en GeoPDF depuis la liste des cartes. Avec le <b>Plan topo</b>, la carte garde les données vectorielles (quelques Mo) et reste nette à tout zoom : le détail choisi plus bas ne compte alors que pour l\'export PDF. Seules les sources dont la licence permet la copie sont proposées.</p>', fields: [
     { id: 'name', label: 'Nom', value: 'Carte ' + new Date().toLocaleDateString('fr-CA') },
     { id: 'base', label: 'Fond', type: 'select', value: baseDef, options: [...okSrc.filter(([, S]) => S.kind === 'base').map(([id, S]) => [id, `${S.name} (détail natif z${S.cmMax ?? S.zmax})`]), ['', 'Aucun (blanc)']] },
     ...okSrc.filter(([, S]) => S.kind === 'overlay').map(([id, S]) => ({ id: 'ov_' + id, label: S.name, type: 'check', value: settings.overlays.includes(id) })),
@@ -3229,6 +3277,7 @@ async function createMapDialog({ bounds, poly }) {
   if (!r) return;
   const v = r.values;
   const srcs = [v.base, ...okSrc.filter(([id, S]) => S.kind === 'overlay' && v['ov_' + id]).map(([id]) => id)].filter(Boolean);
+  if (v.base === 'vplan') return buildVectorMap({ name: v.name, B, poly, srcs: srcs.filter(id => id !== 'vplan'), withFeats: v.feats });
   try { await buildCustomMap({ name: v.name, B, poly, z: +v.z, srcs, withFeats: v.feats }); }
   catch (e) { console.error(e); busy(false); toast('Création impossible : ' + e.message, 5000); }
 }
@@ -3396,7 +3445,56 @@ async function buildCustomMap({ name, B, poly, z, srcs, withFeats }) {
   if (rr?.action === 'open') { closeMap(); openTileMap(meta); }
   if (rr?.action === 'share') exportTileMapPdf(meta);
 }
+// Carte perso vectorielle (Plan topo) : on garde les données (z3–14 sans z13) et le relief (z3–12) de la zone, redessinés à chaque zoom
+async function buildVectorMap({ name, B, poly, srcs, withFeats }) {
+  try { await vplanTJ(); } catch { return toast('Plan topo : service injoignable, réessaie plus tard', 5000); }
+  const id = uid(), sid = 'cm_' + id, list = [];
+  for (let z = 3; z <= VP_MAXD; z++) { if (z === 13) continue; for (const [x, y] of cmTiles(B, poly, z)) list.push(['v', z, x, y]); }
+  const nv = list.length;
+  if (nv > VP_DL_MAX) return form({ title: 'Zone trop grande pour le Plan topo', html: `<p>Cette zone demande ${nv.toLocaleString('fr-CA')} tuiles ; le service gratuit qui fournit le Plan topo en permet ${VP_DL_MAX.toLocaleString('fr-CA')} par téléchargement (environ 80 × 80 km). Trace un polygone plus petit, ou fais plusieurs cartes.</p>`, buttons: [{ label: 'OK', value: 'ok', cls: 'pri' }] });
+  for (let z = 3; z <= VP_DEM_MAX; z++) { const set = new Set(); for (const [x, y] of cmTiles(B, poly, z)) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set.add(`${x + a}/${y + b}`); for (const k of set) { const [x, y] = k.split('/').map(Number); list.push(['d', z, x, y]); } }
+  const pg = progress('Création de la carte', `${name} · Plan topo vectoriel`, 'map'); let done = 0, bytes = 0, fail = 0, idx = 0, vIn = 0;
+  const work = async () => {
+    while (idx < list.length && !pg.cancelled) {
+      const [kind, z, x, y] = list[idx++], v = kind === 'v', k = `${sid}:${kind}/${z}/${x}/${y}`;
+      if (v) { while (vIn >= 4) await new Promise(r => setTimeout(r, 20)); vIn++; } // OpenFreeMap : 4 requêtes à la fois
+      try {
+        let blob = (await dbGet('tiles', tkey(v ? 'vplan' : 'vdem', 0, z, x, y)).catch(() => null))?.blob; // déjà en cache : pas de réseau
+        if (!blob) { const r = v ? await fetchTile(SOURCES.vplan, 0, z, x, y) : await fetch(tileUrl(SOURCES.vdem, 0, z, x, y), { mode: 'cors' }); if (r.ok) blob = await r.blob(); }
+        if (blob) { await dbPut('tiles', { k, blob, t: Date.now() }); bytes += blob.size; } else fail++;
+      } catch { fail++; } finally { if (v) vIn--; }
+      done++; if (done % 6 === 0 || done === list.length) pg.set(done / list.length, `${done} / ${list.length} tuiles · ${fmtMo(bytes)}`);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, work));
+  if (pg.cancelled) { pg.done(); await dbDelPrefix('tiles', sid + ':'); return toast('Création annulée'); }
+  if (fail > list.length * 0.5) { pg.done(); await dbDelPrefix('tiles', sid + ':'); return toast('Création impossible : service injoignable (hors ligne ?)', 5000); }
+  pg.indet('Aperçu…');
+  const meta = { id, v: 4, vec: true, ts: CM_TS, name, kind: 'tiles', B, poly, zmin: 3, zmax: 17, srcs, withFeats, size: bytes, count: done, added: Date.now(),
+    attr: [SOURCES.vplan.attr, ...srcs.map(s => SOURCES[s]?.attr)].filter(Boolean).join(' · '), geo: { crs: { name: 'Web Mercator (vectoriel)' } } };
+  registerCustomSource(meta);
+  meta.thumb = await vecMapThumb(meta).catch(() => '');
+  await dbPut('maps', meta);
+  const go = await pg.finish('Carte créée', `${fmtMo(bytes)} · nette à tout zoom, utilisable hors ligne${fail ? ` · ${fail} tuiles manquantes` : ''}`, 'Ouvrir', 'map');
+  renderList?.();
+  if (go) { closeMap(); openTileMap(meta); }
+}
+async function vecMapThumb(m) {
+  let z = 16; while (z > 3) { const a = mercPx(m.B.w, m.B.n, z), b = mercPx(m.B.e, m.B.s, z); if (Math.max(b[0] - a[0], b[1] - a[1]) <= 320) break; z--; }
+  const a = mercPx(m.B.w, m.B.n, z), b = mercPx(m.B.e, m.B.s, z), W = Math.max(1, Math.ceil(b[0] - a[0])), H = Math.max(1, Math.ceil(b[1] - a[1]));
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); const cache = new Map();
+  for (let x = Math.floor(a[0] / 256); x <= Math.floor(b[0] / 256); x++) for (let y = Math.floor(a[1] / 256); y <= Math.floor(b[1] / 256); y++) {
+    const t = await composeTile(['vplan'], z, x, y, m.poly, false, cache); ctx.drawImage(t.canvas, x * 256 - a[0], y * 256 - a[1], 256, 256);
+  }
+  const s = Math.min(1, 160 / Math.max(W, H)), t = document.createElement('canvas'); t.width = Math.max(1, Math.round(W * s)); t.height = Math.max(1, Math.round(H * s));
+  t.getContext('2d').drawImage(c, 0, 0, t.width, t.height); return t.toDataURL('image/jpeg', 0.75);
+}
 async function openTileMap(m) {
+  if (m.vec) { // carte vectorielle : le Plan topo dessiné en direct à partir des données gardées
+    registerCustomSource(m); showMapView(m.name, true);
+    cur = null; G = null; frame = mercFrame(); frame.baseOverride = 'vplan'; frame.tileMap = m; frame.extraOv = (m.srcs || []).filter(id => SOURCES[id]?.kind === 'overlay'); frameGen++;
+    resize(); minZ = 2 ** (3 - 20); maxZ = 2 ** (21 - 20); fitBounds(m.B); startGps(); return;
+  }
   if (!m.v || m.v < 2) await repairTileMap(m);
   registerCustomSource(m);
   showMapView(m.name, true);
@@ -3409,6 +3507,15 @@ async function openTileMap(m) {
 // Export GeoPDF. Au-delà de ~36 Mpx, un seul PDF ne s'ouvre plus sur un téléphone (trop d'image à décoder) :
 // on propose alors des feuillets au détail maximal (+ un index), un PDF allégé, ou un seul PDF complet.
 async function exportTileMapPdf(m) {
+  if (m.vec && !m._z) { // choix du détail (le plan est redessiné à l'échelle choisie)
+    const lat = (m.B.s + m.B.n) / 2, opts = [];
+    for (let z = 18; z >= 12; z--) { const n = cmTiles(m.B, m.poly, z).length, res = 156543.034 * Math.cos(lat * D2R) / 2 ** z / 2;
+      opts.push([String(z), `${(res < 1 ? res.toFixed(2) : res.toFixed(1)).replace('.', ',')} m/pixel · ${n.toLocaleString('fr-CA')} tuiles à dessiner`]); }
+    const r = await form({ title: 'Détail du PDF', html: '<p class="hint">Le Plan topo est redessiné pour le PDF à l\'échelle choisie. Plus de détail = PDF plus gros et plus long à produire.</p>',
+      fields: [{ id: 'z', label: 'Détail', type: 'select', options: opts, value: '16' }], buttons: [{ label: 'Continuer', value: 'ok', cls: 'pri' }] });
+    if (!r) return; return exportTileMapPdf({ ...m, _z: +r.values.z, zmax: +r.values.z, zmin: 3 });
+  }
+  const vcache = new Map(), vsrcs = m.vec ? ['vplan', ...(m.srcs || [])] : null;
   const sid = 'cm_' + m.id, TS = m.ts || 256, sc0 = TS / 256, BLOCK = 2048, LIGHT = window.__expLight || 36e6, SHEET = window.__expSheet || 6144;
   const dims = (zz) => { const a = mercPx(m.B.w, m.B.n, zz).map(v => v * sc0), b = mercPx(m.B.e, m.B.s, zz).map(v => v * sc0); return [Math.ceil(b[0] - a[0]), Math.ceil(b[1] - a[1]), a]; };
   const lat0 = (m.B.s + m.B.n) / 2, mppAt = (zz) => 156543.034 * Math.cos(lat0 * D2R) / 2 ** zz / sc0;
@@ -3418,6 +3525,7 @@ async function exportTileMapPdf(m) {
   const region = async (zz, ox, oy, bw, bh) => {
     const c = document.createElement('canvas'); c.width = bw; c.height = bh; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, bw, bh);
     for (let x = Math.floor(ox / TS); x <= Math.floor((ox + bw - 1) / TS); x++) for (let y = Math.floor(oy / TS); y <= Math.floor((oy + bh - 1) / TS); y++) {
+      if (vsrcs) { const t = await composeTile(vsrcs, zz, x, y, m.poly, m.withFeats, vcache); ctx.drawImage(t.canvas, x * TS - ox, y * TS - oy, TS, TS); t.canvas.width = 1; continue; }
       const rec = await dbGet('tiles', `${sid}:0/${zz}/${x}/${y}`); if (!rec) continue;
       const bm = await createImageBitmap(rec.blob); ctx.drawImage(bm, x * TS - ox, y * TS - oy, TS, TS); bm.close?.();
     }
@@ -3455,7 +3563,8 @@ async function exportTileMapPdf(m) {
   const base = m.name.replace(/[^\p{L}\p{N} ._-]/gu, '_'), jobs = [];
   if (r.action === 'sheets') {
     // feuillets entièrement vides (hors du polygone) : ignorés
-    const hasTile = async (ox, oy, w, h) => { for (let x = Math.floor(ox / TS); x <= Math.floor((ox + w - 1) / TS); x++) for (let y = Math.floor(oy / TS); y <= Math.floor((oy + h - 1) / TS); y++) if (await dbGet('tiles', `${sid}:0/${z}/${x}/${y}`)) return true; return false; };
+    const hasTile = async (ox, oy, w, h) => { if (vsrcs) { const [lw, ln] = pxLonLat(ox / sc0, oy / sc0, z), [le, ls] = pxLonLat((ox + w) / sc0, (oy + h) / sc0, z); return rectHitsPoly({ w: lw, e: le, n: ln, s: ls }, m.poly); }
+      for (let x = Math.floor(ox / TS); x <= Math.floor((ox + w - 1) / TS); x++) for (let y = Math.floor(oy / TS); y <= Math.floor((oy + h - 1) / TS); y++) if (await dbGet('tiles', `${sid}:0/${z}/${x}/${y}`)) return true; return false; };
     const empty = new Set();
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (!(await hasTile(o[0] + i * sw, o[1] + j * sh, Math.min(sw, W - i * sw), Math.min(sh, H - j * sh)))) empty.add(j * nx + i);
     let zi = z; while (zi > m.zmin && Math.max(...dims(zi).slice(0, 2)) > 2048) zi--;
