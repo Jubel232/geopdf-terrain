@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.1.1';
+const APP_VERSION = '4.1.2';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -475,8 +475,8 @@ const SOURCES = {
   cadl: { short: 'Nos de lots', name: 'Numéros de lots', kind: 'aux', hidden: true, zmin: 16, zmax: 16, dl: false, vector: true, urls: [''], vurl: (z, x, y) => cadlUrl(z, x, y) },
   trq: { short: 'Zecs/Sépaq', zc: '#6a1b9a', name: 'Zecs, réserves fauniques et parcs', kind: 'overlay', zmin: 5, zmax: 11, dlMax: 11, printMax: 11, dl: true, query: true, vector: true,
     attr: 'Territoires récréatifs © Gouvernement du Québec (CC BY 4.0)', urls: [''] },
-  hydro: { short: 'Noms plans d\'eau', zc: '#1565c0', name: 'Noms des lacs et rivières', kind: 'overlay', zmin: 9, zmax: 14, dlMax: 14, dl: true, vector: true, urls: ['', ''],
-    vurl: (z, x, y, i) => hydroUrl(z, x, y, i), drawOn: (ctx, z, x, y, toPx) => hydroDrawOn(ctx, z, x, y, toPx), attr: 'Toponymes GRHQ © Gouvernement du Québec (CC BY 4.0)' },
+  hydro: { short: 'Noms plans d\'eau', zc: '#1565c0', name: 'Noms des lacs et rivières', kind: 'overlay', zmin: 9, zmax: 18, dlMax: 15, dl: true, kv: '2', viewImg: true,
+    export: 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer', get dyn() { return hydroDyn(true); }, attr: 'Toponymes GRHQ © Gouvernement du Québec (CC BY 4.0)' },
   bathy: { short: 'Bathymétrie lacs', zc: '#1565c0', name: 'Courbes de profondeur des lacs', kind: 'overlay', zmin: 11, zmax: 20, dl: false, vector: true, urls: [],
     drawOn: (ctx, z, x, y, toPx) => bathyDrawOn(ctx, z, x, y, toPx), attr: 'Bathymétrie GBLQ © MELCCFP (CC BY 4.0)' },
   moto: { short: 'Motoneige', zc: '#004da8', name: 'Sentiers de motoneige (FCMQ)', kind: 'overlay', zmin: 6, zmax: 20, dlMax: 15, dl: true, query: true,
@@ -955,7 +955,12 @@ function drawTiles() {
   if (baseId || ovs.length) {
     const B = viewBounds(), zi = idealZoom();
     if (baseId) drawSource((frame.type === 'base' ? over : under).getContext('2d'), baseId, B, zi, dpr, attr);
-    for (const id of ovs) { if (SOURCES[id].vector) { attr.push(SOURCES[id].attr); continue; } drawSource(over.getContext('2d'), id, B, zi, dpr, attr); }
+    for (const id of ovs) {
+      const S = SOURCES[id];
+      if (S.vector) { attr.push(S.attr); continue; }
+      if (S.viewImg && navigator.onLine) { hydroCheck(); if (zi >= 8.5 && drawHydroView(over.getContext('2d'), dpr)) { attr.push(S.attr); continue; } if (hydroWanted()) { attr.push(S.attr); continue; } }
+      drawSource(over.getContext('2d'), id, B, zi, dpr, attr);
+    }
   }
   $('attrib').textContent = [...new Set(attr.flatMap(a => String(a).split(' · ')))].join(' · ');
 }
@@ -1208,7 +1213,6 @@ function draw() {
   try { drawTrq(ctx); } catch (e) { console.warn(e); }
   try { drawCadl(ctx); } catch (e) { console.warn(e); }
   try { drawBathy(ctx); } catch (e) { console.warn(e); }
-  try { drawHydro(ctx); } catch (e) { console.warn(e); }
   // Polygones puis lignes
   for (const pass of ['polygon', 'line']) for (const f of feats) {
     if (f.geom !== pass || !featVisible(f) || f.coords.length < 2) continue;
@@ -1921,150 +1925,63 @@ async function cadlDrawOn(ctx, z, x, y, toPx) {
   drawCadlLabels(ctx, all, toPx, mPerPx, [-40, -10, 296, 266], false);
 }
 
-// ============================================================ Noms des lacs et rivières (étiquettes seulement, GRHQ)
+// ============================================================ Noms des lacs et rivières (GRHQ) : étiquettes placées par le serveur
+// Le service ne renvoie pas les géométries ; il dessine les noms lui-même (une image pour toute la vue quand on est en ligne,
+// des tuiles pour le hors-ligne et les cartes perso).
 const GRHQ_URL = 'https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/GRHQ_HR_WMS/MapServer';
-const hydroMem = new Map();
-const HYDRO_LAKE_MIN = { 9: 1500, 10: 400, 11: 120, 12: 30, 13: 6, 14: 1 }, HYDRO_STRAHLER = { 9: 7, 10: 6, 11: 5, 12: 4, 13: 3, 14: 2 };
-function hydroUrl(z, x, y, i) {
-  const n = 2 ** z, w = tLon(x, n), e = tLon(x + 1, n), nn = tLat(y, n), s = tLat(y + 1, n);
-  const env = encodeURIComponent(JSON.stringify({ xmin: w, ymin: s, xmax: e, ymax: nn, spatialReference: { wkid: 4326 } }));
-  const where = encodeURIComponent(i === 0 ? `TOPONYME IS NOT NULL AND SUP_HA >= ${HYDRO_LAKE_MIN[z] ?? 1}` : `TOPONYME IS NOT NULL AND O_STRAHLER >= ${HYDRO_STRAHLER[z] ?? 2}`);
-  return `${GRHQ_URL}/${i === 0 ? 1 : 0}/query?where=${where}&geometry=${env}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=TOPONYME,OBJECTID&returnGeometry=true&outSR=4326&maxAllowableOffset=${((e - w) / 256).toFixed(7)}&geometryPrecision=5&resultRecordCount=1000&f=json`;
+function hydroDyn(sat) {
+  const ts = (size) => ({ type: 'esriTS', color: sat ? [255, 255, 255, 255] : [13, 71, 161, 255], haloColor: sat ? [0, 22, 55, 235] : [255, 255, 255, 240], haloSize: 1.6,
+    font: { family: 'Arial', size, style: 'italic', weight: 'bold' } });
+  const nullFill = { type: 'simple', symbol: { type: 'esriSFS', style: 'esriSFSNull', outline: { type: 'esriSLS', style: 'esriSLSNull', color: [0, 0, 0, 0], width: 0 } } };
+  const nullLine = { type: 'simple', symbol: { type: 'esriSLS', style: 'esriSLSNull', color: [0, 0, 0, 0], width: 0 } };
+  return [
+    { id: 101, source: { type: 'mapLayer', mapLayerId: 1 }, definitionExpression: "TOPONYME IS NOT NULL AND TOPONYME <> ''",
+      drawingInfo: { renderer: nullFill, showLabels: true, labelingInfo: [{ labelExpression: '[TOPONYME]', labelPlacement: 'esriServerPolygonPlacementAlwaysHorizontal', useCodedValues: false, symbol: ts(10), minScale: 0, maxScale: 0 }] } },
+    { id: 100, source: { type: 'mapLayer', mapLayerId: 0 }, definitionExpression: "TOPONYME IS NOT NULL AND TOPONYME <> ''",
+      drawingInfo: { renderer: nullLine, showLabels: true, labelingInfo: [{ labelExpression: '[TOPONYME]', labelPlacement: 'esriServerLinePlacementCenterAlong', useCodedValues: false, symbol: ts(9), minScale: 200000, maxScale: 0 }] } },
+  ];
 }
-function parseHydro(j, i) {
-  const out = [];
-  for (const f of j.features || []) {
-    const name = f.attributes?.TOPONYME; if (!name) continue; const id = f.attributes.OBJECTID;
-    if (i === 0) {
-      const rings = f.geometry?.rings; if (!rings?.length) continue; const c = visualCenter(rings); if (!c) continue;
-      let w = 1e9, e = -1e9, so = 1e9, n = -1e9; for (const p of rings[0]) { if (p[0] < w) w = p[0]; if (p[0] > e) e = p[0]; if (p[1] < so) so = p[1]; if (p[1] > n) n = p[1]; }
-      out.push({ k: 'l' + id, name, ...c, rings, bb: [w, so, e, n] });
-    }
-    else { const paths = f.geometry?.paths; if (paths?.length) out.push({ k: 'r' + id, name, paths }); }
-  }
-  return out;
-}
-function hydroTile(z, x, y, i) {
-  const k = `hydro:${i}/${z}/${x}/${y}`;
-  let e = hydroMem.get(k); if (e) return e;
-  e = { st: 'load', items: [] }; hydroMem.set(k, e);
-  if (hydroMem.size > 300) hydroMem.delete(hydroMem.keys().next().value);
-  (async () => {
-    try {
-      let blob = (await dbGet('tiles', k))?.blob;
-      if (!blob && navigator.onLine) {
-        blob = textBlob(await fetchArcText(hydroUrl(z, x, y, i))); if (settings.cache) dbPut('tiles', { k, blob, t: Date.now() }).catch(() => {});
-      }
-      e.items = blob ? parseHydro(JSON.parse(await blob.text()), i) : []; e.st = blob ? 'ok' : 'none';
-    } catch { e.st = 'err'; }
-    requestDraw();
-  })();
-  return e;
-}
-async function hydroPreload(z, x, y, i) { const t = hydroTile(z, x, y, i); for (let n = 0; n < 200 && t.st === 'load'; n++) await new Promise(r => setTimeout(r, 50)); return t; }
 const onImagery = () => ['esri', 'orthoqc'].includes(frame?.baseOverride ? '' : settings.base);
-function hydroStyle(ctx, sat) {
-  ctx.font = 'italic 700 13px -apple-system,Roboto,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  ctx.lineWidth = 3.5; ctx.strokeStyle = sat ? 'rgba(0,22,55,.92)' : 'rgba(255,255,255,.95)'; ctx.fillStyle = sat ? '#ffffff' : '#0d47a1';
+const merc3857 = (lon, lat) => [6378137 * lon * D2R, 6378137 * Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * D2R / 2))];
+let hydroImg = null, hydroReq = null, hydroTimer = null, hydroFail = 0;
+// Image de la vue : redemandée quand la vue sort de l'image ou change d'échelle
+function hydroWanted() { return settings.overlays.includes('hydro') && geoOK() && navigator.onLine && idealZoom() >= 8.5 && hydroFail < 3; }
+function hydroCheck() {
+  if (!hydroWanted()) return;
+  const B = viewBounds(), sat = onImagery();
+  const cur = hydroImg;
+  const ok = cur && cur.sat === sat && B.w >= cur.B.w && B.e <= cur.B.e && B.s >= cur.B.s && B.n <= cur.B.n && Math.abs(Math.log2((cur.B.e - cur.B.w) * cur.vw / (B.e - B.w))) < 0.25;
+  if (ok) return;
+  clearTimeout(hydroTimer); hydroTimer = setTimeout(() => hydroFetch(B, sat), 350);
 }
-// Point d'étiquette dans la partie visible d'un polygone (grand lac ou large rivière vu de près)
-function visibleInside(rings, toPx, clip) {
-  const sr = rings.map(r => r.map(p => toPx(p[0], p[1]))), step = 26, pts = []; let sx = 0, sy = 0;
-  for (let y = clip[1] + 10; y < clip[3] - 10; y += step) for (let x = clip[0] + 30; x < clip[2] - 30; x += step) {
-    let inside = false; for (const r of sr) if (pointInPoly([x, y], r)) inside = !inside;
-    if (inside) { pts.push([x, y]); sx += x; sy += y; }
-  }
-  if (pts.length < 3) return null;
-  const cx = sx / pts.length, cy = sy / pts.length; let best = pts[0], bd = 1e18;
-  for (const p of pts) { const d = (p[0] - cx) ** 2 + (p[1] - cy) ** 2; if (d < bd) { bd = d; best = p; } }
-  return best;
+async function hydroFetch(B, sat) {
+  const W = innerWidth, H = innerHeight, dpr = Math.min(DPR(), 2), m = 0.25;
+  const dx = (B.e - B.w) * m, dy = (B.n - B.s) * m;
+  const R = { w: B.w - dx, e: B.e + dx, s: Math.max(-84, B.s - dy), n: Math.min(84, B.n + dy) };
+  const [x0, y0] = merc3857(R.w, R.s), [x1, y1] = merc3857(R.e, R.n);
+  let iw = Math.round(W * (1 + 2 * m) * dpr), ih = Math.round(iw * (y1 - y0) / (x1 - x0));
+  const k = Math.min(1, 4000 / iw, 4000 / ih); iw = Math.max(1, Math.round(iw * k)); ih = Math.max(1, Math.round(ih * k));
+  const url = `${GRHQ_URL}/export?bbox=${x0},${y0},${x1},${y1}&bboxSR=3857&imageSR=3857&size=${iw},${ih}&format=png32&transparent=true&dpi=${Math.round(96 * dpr * k)}&dynamicLayers=${encodeURIComponent(JSON.stringify(hydroDyn(sat)))}&f=image`;
+  const id = (hydroReq = {});
+  try {
+    const r = await fetch(url, { mode: 'cors' }); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob(); if (!/image/.test(blob.type)) throw new Error('réponse inattendue');
+    const bm = await createImageBitmap(blob);
+    if (hydroReq !== id) return;
+    hydroImg?.bm.close?.(); hydroImg = { bm, B: R, sat, vw: 1 / (1 + 2 * m) }; hydroFail = 0;
+    drawTiles();
+  } catch (e) { hydroFail++; console.warn('noms des plans d\'eau', e); if (hydroFail === 3) toast('Noms des lacs et rivières : service injoignable pour le moment', 4000); setTimeout(() => { hydroFail = Math.min(hydroFail, 2); }, 30000); }
 }
-// Segment découpé au rectangle visible (Liang-Barsky)
-function clipSeg(a, b, c) {
-  let t0 = 0, t1 = 1; const dx = b[0] - a[0], dy = b[1] - a[1];
-  for (const [p, q] of [[-dx, a[0] - c[0]], [dx, c[2] - a[0]], [-dy, a[1] - c[1]], [dy, c[3] - a[1]]]) {
-    if (p === 0) { if (q < 0) return null; continue; }
-    const r = q / p; if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
-  }
-  return [t0 === 0 ? a : [a[0] + t0 * dx, a[1] + t0 * dy], t1 === 1 ? b : [a[0] + t1 * dx, a[1] + t1 * dy]];
-}
-// Place les étiquettes : lacs au centre (ou au centre de la partie visible), rivières le long du tronçon visible le plus long
-function placeHydro(ctx, items, toPx, mPerPx, clip, live, view) {
-  const placed = [], rivers = new Map(), lakes = new Map();
-  const hit = (b) => live && placed.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
-  for (const it of items) {
-    if (it.paths) { const cur = rivers.get(it.name) || []; cur.push(it); rivers.set(it.name, cur); }
-    else if (!lakes.has(it.k)) lakes.set(it.k, it);
-  }
-  const inClip = (x, y) => x >= clip[0] && x <= clip[2] && y >= clip[1] && y <= clip[3];
-  for (const L of [...lakes.values()].sort((a, b) => b.r - a.r)) {
-    const rpx = L.r / mPerPx; if (rpx < 5) continue;
-    let [x, y] = toPx(L.lon, L.lat);
-    if (!inClip(x, y)) {
-      if (!live || !L.rings || !view || L.bb[2] < view.w || L.bb[0] > view.e || L.bb[3] < view.s || L.bb[1] > view.n) continue;
-      const p = visibleInside(L.rings, toPx, clip); if (!p) continue; [x, y] = p;
-    }
-    const w = ctx.measureText(L.name).width, b = [x - w / 2 - 3, y - 9, x + w / 2 + 3, y + 9]; if (hit(b)) continue; placed.push(b);
-    ctx.strokeText(L.name, x, y); ctx.fillText(L.name, x, y);
-  }
-  for (const [name, list] of rivers) {
-    const w = ctx.measureText(name).width; let best = null, bl = 0;
-    for (const it of list) for (const p of it.paths) {
-      const s = p.map(q => toPx(q[0], q[1]));
-      // tronçons continus à l'intérieur de la zone visible
-      let run = [], L = 0;
-      const flush = () => { if (run.length > 1 && L > bl) { bl = L; best = run; } run = []; L = 0; };
-      const add = (q) => { const l = run[run.length - 1]; if (l && Math.abs(l[0] - q[0]) < 0.01 && Math.abs(l[1] - q[1]) < 0.01) return; if (l) L += Math.hypot(q[0] - l[0], q[1] - l[1]); run.push(q); };
-      if (!live) { for (const q of s) add(q); flush(); }
-      else for (let k = 1; k < s.length; k++) {
-        const c = clipSeg(s[k - 1], s[k], clip);
-        if (!c) { flush(); continue; }
-        if (run.length && (Math.abs(run[run.length - 1][0] - c[0][0]) > 0.5 || Math.abs(run[run.length - 1][1] - c[0][1]) > 0.5)) flush();
-        add(c[0]); add(c[1]);
-        if (c[1] !== s[k]) flush();
-      }
-      flush();
-    }
-    if (!best || bl < w * 1.2) continue;
-    let half = bl / 2, i = 1, seg = 0;
-    for (; i < best.length; i++) { seg = Math.hypot(best[i][0] - best[i - 1][0], best[i][1] - best[i - 1][1]); if (half <= seg) break; half -= seg; }
-    i = Math.min(i, best.length - 1); const a0 = best[i - 1], a1 = best[i], t = seg ? half / seg : 0;
-    const x = a0[0] + (a1[0] - a0[0]) * t, y = a0[1] + (a1[1] - a0[1]) * t;
-    if (!inClip(x, y)) continue;
-    const j0 = Math.max(0, i - 3), j1 = Math.min(best.length - 1, i + 2);
-    let ang = Math.atan2(best[j1][1] - best[j0][1], best[j1][0] - best[j0][0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
-    const hw = (Math.abs(Math.cos(ang)) * w + Math.abs(Math.sin(ang)) * 15) / 2, hh = (Math.abs(Math.sin(ang)) * w + Math.abs(Math.cos(ang)) * 15) / 2;
-    const b = [x - hw, y - hh, x + hw, y + hh]; if (hit(b)) continue; placed.push(b);
-    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.strokeText(name, 0, -1); ctx.fillText(name, 0, -1); ctx.restore();
-  }
-  ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
-}
-const hydroZoom = (zi) => Math.max(9, Math.min(14, Math.round(zi) - 1));
-function drawHydro(ctx) {
-  if (!settings.overlays.includes('hydro') || !geoOK()) return;
-  const zi = idealZoom(); if (zi < 8.5) return;
-  const B = viewBounds(); let z = hydroZoom(zi), r;
-  for (;;) { r = tileRange(B, z); if ((r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) <= 16 || z <= 9) break; z--; }
-  const items = [];
-  for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++) for (const i of [0, 1]) {
-    let t = hydroTile(z, x, y, i);
-    if (t.st !== 'ok') for (let k = 1; k <= 2 && z - k >= 9; k++) { const p = hydroMem.get(`hydro:${i}/${z - k}/${x >> k}/${y >> k}`); if (p?.st === 'ok') { t = p; break; } }
-    items.push(...t.items);
-  }
-  if (!items.length) return;
-  const [ax, ay] = w2s(B.w, B.n), [bx, by] = w2s(B.e, B.n);
-  const mPerPx = haversine(B.n, B.w, B.n, B.e) / Math.max(1, Math.hypot(bx - ax, by - ay));
-  hydroStyle(ctx, onImagery());
-  placeHydro(ctx, items, (lon, lat) => w2s(lon, lat), mPerPx, [0, 60, innerWidth - 60, innerHeight - 30], true, B);
-}
-async function hydroDrawOn(ctx, z, x, y, toPx) { // cartes perso
-  if (z < 9) return true;
-  const zf = Math.max(9, Math.min(14, z - 2)), d = z - zf, tx = x >> d, ty = y >> d, items = []; let ok = false;
-  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const i of [0, 1]) { const t = await hydroPreload(zf, tx + dx, ty + dy, i); if (t.st === 'ok') { ok = true; items.push(...t.items); } }
-  const n = 2 ** z, lat = tLat(y + 0.5, n), mPerPx = 40075016.686 * Math.cos(lat * D2R) / (256 * n);
-  hydroStyle(ctx, false);
-  placeHydro(ctx, items, toPx, mPerPx, [-120, -20, 376, 276], false, null);
-  return ok;
+// Dessin de l'image de la vue sur le canevas des tuiles (suit la carte pendant les déplacements)
+function drawHydroView(ctx, dpr) {
+  const I = hydroImg; if (!I) return false;
+  const p0 = w2s(I.B.w, I.B.n), p1 = w2s(I.B.e, I.B.n), p2 = w2s(I.B.w, I.B.s);
+  if (![p0, p1, p2].every(p => isFinite(p[0]) && isFinite(p[1]))) return false;
+  const iw = I.bm.width, ih = I.bm.height;
+  ctx.save();
+  ctx.setTransform(dpr * (p1[0] - p0[0]) / iw, dpr * (p1[1] - p0[1]) / iw, dpr * (p2[0] - p0[0]) / ih, dpr * (p2[1] - p0[1]) / ih, dpr * p0[0], dpr * p0[1]);
+  ctx.imageSmoothingQuality = 'high'; ctx.drawImage(I.bm, 0, 0); ctx.restore();
+  return true;
 }
 
 // ============================================================ Courbes de profondeur des lacs (GBLQ, tuiles statiques du dépôt)
