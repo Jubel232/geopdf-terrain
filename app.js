@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.4.9';
+const APP_VERSION = '4.5';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -592,7 +592,8 @@ const SOURCES = {
            'https://geoappext.nrcan.gc.ca/arcgis/rest/services/BaseMaps/CBCT_TXT_3857/MapServer/tile/{z}/{y}/{x}'] },
   vplan: { short: 'Plan', zc: '#2e7d32', name: 'Plan topo (vectoriel)', group: 'Topographique', kind: 'base', zmin: 0, zmax: 20, dlMax: 14, cmMax: 18, dl: true, mvt: true,
     desc: 'Plan topo net à tout zoom : chemins, sentiers, courbes de niveau et relief · hors ligne par zones d\'environ 80 × 80 km',
-    attr: 'Plan © OpenFreeMap, OpenMapTiles · données © contributeurs OpenStreetMap · relief Terrain Tiles', urls: ['https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf'] },
+    attr: 'Plan © OpenFreeMap, OpenMapTiles · données © contributeurs OpenStreetMap · relief Terrain Tiles · chemins forestiers AQréseau+ © Gouvernement du Québec (CC BY 4.0)', urls: ['https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf'] },
+  aqrf: { short: 'Chemins', name: 'Chemins forestiers (AQréseau+)', kind: 'aux', hidden: true, zmin: 12, zmax: 12, dl: false, vector: true, urls: [''], vurl: (z, x, y) => aqfUrl(z, x, y) },
   vdem: { short: 'Relief', name: 'Relief ombré (Terrain Tiles)', kind: 'aux', hidden: true, zmin: 3, zmax: 12, dl: false, urls: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'] },
   cadastre: { short: 'Cadastre', zc: '#c62828', name: 'Cadastre du Québec (lots)', kind: 'overlay', zmin: 15, zmax: 20, dlMax: 18, dl: true, query: true, kv: '2',
     attr: 'Cadastre © Gouvernement du Québec', export: CAD_URL,
@@ -2610,6 +2611,88 @@ function vpPaint2(ctx, L, P, z, q) { // après le relief : eau, parcs, bâtiment
   }
 }
 
+// ---- Chemins forestiers manquants : chemins multiusages officiels (AQréseau+, MRNF) absents d'OpenStreetMap
+// Données par blocs z12 (identify, géométrie simplifiée, gardées hors ligne) ; on ne garde que les tronçons
+// à plus de ~60 m de tout chemin OSM de la même tuile de données : aucun doublon avec le plan.
+const AQF_Z = 12, AQF_CLS = { 42: 'hn', 45: 'c13', 48: 'c45', 51: 'inc', 54: 'hiv' }, VP_R = 20037508.342789244;
+const mercM = (lon, lat) => { const sn = Math.sin(Math.max(-85, Math.min(85, lat)) * D2R); return [lon * D2R * 6378137, 0.5 * Math.log((1 + sn) / (1 - sn)) * 6378137]; };
+function aqfUrl(z, x, y) {
+  const n = 2 ** z, w = tLon(x, n), e = tLon(x + 1, n), nn = tLat(y, n), s = tLat(y + 1, n);
+  const env = encodeURIComponent(JSON.stringify({ xmin: w, ymin: s, xmax: e, ymax: nn, spatialReference: { wkid: 4326 } }));
+  return `${AQR_URL}/identify?geometry=${env}&geometryType=esriGeometryEnvelope&sr=4326&layers=all:${Object.keys(AQF_CLS).join(',')}&tolerance=0&mapExtent=${w},${s},${e},${nn}&imageDisplay=1024,1024,96&returnGeometry=true&maxAllowableOffset=${(e - w) / 4000}&geometryPrecision=6&f=json`;
+}
+const aqfMem = new Map();
+function aqfChunk(x, y) {
+  const k = `aqrf:0/${AQF_Z}/${x}/${y}`; let pr = aqfMem.get(k); if (pr) return pr;
+  pr = (async () => {
+    let blob = (await dbGet('tiles', k).catch(() => null))?.blob;
+    if (!blob) {
+      if (!navigator.onLine) return [];
+      const txt = await fetchArcText(aqfUrl(AQF_Z, x, y)); const j = JSON.parse(txt); if (j.error) throw new Error(j.error.message || 'AQréseau+');
+      blob = textBlob(txt); if (settings.cache) dbPut('tiles', { k, blob, t: Date.now() }).catch(() => {});
+    }
+    const j = JSON.parse(await blob.text());
+    return (j.results || []).map(r => {
+      const a = r.attributes || {}, p = (r.geometry?.paths || []).map(pt => pt.map(([lon, lat]) => mercM(lon, lat)));
+      let x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18; for (const pt of p) for (const [mx, my] of pt) { if (mx < x0) x0 = mx; if (mx > x1) x1 = mx; if (my < y0) y0 = my; if (my > y1) y1 = my; }
+      return { c: AQF_CLS[r.layerId] || 'inc', n: a.NomRte || a.Odonyme || '', p, bb: [x0, y0, x1, y1] };
+    }).filter(f => f.p.length);
+  })().catch(() => null);
+  aqfMem.set(k, pr); pr.then(v => { if (!v) aqfMem.delete(k); }); if (aqfMem.size > 120) aqfMem.delete(aqfMem.keys().next().value);
+  return pr;
+}
+const aqfDone = new Map(), aqfPend = new Map();
+function aqfFor(r) { // tronçons manquants pour la tuile de données r (coordonnées Mercator en m)
+  const key = r.t.k; if (aqfDone.has(key)) return Promise.resolve(aqfDone.get(key)); let pr = aqfPend.get(key); if (pr) return pr;
+  pr = (async () => {
+    const S = (2 * VP_R) / 2 ** r.z, bx0 = -VP_R + r.x * S, by1 = VP_R - r.y * S, bx1 = bx0 + S, by0 = by1 - S;
+    const d = r.z - AQF_Z, chunks = [];
+    if (d >= 0) chunks.push([r.x >> d, r.y >> d]); else { const m = 2 ** -d; for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) chunks.push([r.x * m + a, r.y * m + b]); }
+    const feats = (await Promise.all(chunks.map(([cx, cy]) => aqfChunk(cx, cy)))).flat().filter(Boolean);
+    // index des chemins OSM de la tuile (grille de 200 m)
+    const L = r.t.L.transportation, ext = r.t.ext, G = 200, grid = new Map();
+    const lat = tLat(r.y + 0.5, 2 ** r.z), B = 60 / Math.cos(lat * D2R), B2 = B * B; // 60 m au sol
+    if (L) for (const f of L.feats) { if (f.type !== 2 || ['rail', 'transit', 'ferry', 'aerialway', 'pier'].includes(f.p.class)) continue;
+      for (const rg of f.r) for (let i = 2; i < rg.length; i += 2) {
+        const ax = bx0 + (rg[i - 2] / ext) * S, ay = by1 - (rg[i - 1] / ext) * S, cx = bx0 + (rg[i] / ext) * S, cy = by1 - (rg[i + 1] / ext) * S;
+        const gx0 = Math.floor((Math.min(ax, cx) - B) / G), gx1 = Math.floor((Math.max(ax, cx) + B) / G), gy0 = Math.floor((Math.min(ay, cy) - B) / G), gy1 = Math.floor((Math.max(ay, cy) + B) / G);
+        for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) { const gk = gx + ':' + gy; let l = grid.get(gk); if (!l) grid.set(gk, (l = [])); l.push(ax, ay, cx, cy); } } }
+    const near = (px, py) => { const l = grid.get(Math.floor(px / G) + ':' + Math.floor(py / G)); if (!l) return false;
+      for (let i = 0; i < l.length; i += 4) { const ax = l[i], ay = l[i + 1], dx = l[i + 2] - ax, dy = l[i + 3] - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+        const ex = ax + t * dx - px, ey = ay + t * dy - py; if (ex * ex + ey * ey < B2) return true; } return false; };
+    const out = [], M = B * 0.4;
+    for (const f of feats) {
+      if (f.bb[2] < bx0 - B || f.bb[0] > bx1 + B || f.bb[3] < by0 - B || f.bb[1] > by1 + B) continue;
+      for (const path of f.p) {
+        let run = [], len = 0;
+        const flush = () => { if (run.length >= 4 && len > B * 1.5) out.push({ c: f.c, n: f.n, pts: run }); run = []; len = 0; };
+        for (let i = 0; i < path.length; i++) {
+          const [px, py] = path[i];
+          if (i > 0) { const [qx, qy] = path[i - 1], dl = Math.hypot(px - qx, py - qy), nst = Math.max(1, Math.ceil(dl / M));
+            for (let k = 1; k <= nst; k++) { const sx = qx + ((px - qx) * k) / nst, sy = qy + ((py - qy) * k) / nst;
+              if (near(sx, sy)) flush(); else { if (run.length) len += Math.hypot(sx - run[run.length - 2], sy - run[run.length - 1]); run.push(sx, sy); } } }
+          else if (!near(px, py)) run.push(px, py);
+        }
+        flush();
+      }
+    }
+    aqfDone.set(key, out); if (aqfDone.size > 150) aqfDone.delete(aqfDone.keys().next().value); aqfPend.delete(key);
+    return out;
+  })().catch(() => { aqfPend.delete(key); return null; });
+  aqfPend.set(key, pr); return pr;
+}
+function vpDrawAqf(ctx, list, z, x, y, R, q) {
+  const S = (2 * VP_R) / 2 ** z, x0 = -VP_R + x * S, y1 = VP_R - y * S, X = (m) => ((m - x0) / S) * R, Y = (m) => ((y1 - m) / S) * R, lw = (b, k) => vpW(b, z, k) * q;
+  const draw = (fs, w, color, dash, cap = 'round') => { if (!fs.length) return; ctx.beginPath();
+    for (const f of fs) { const p = f.pts; ctx.moveTo(X(p[0]), Y(p[1])); for (let i = 2; i < p.length; i += 2) ctx.lineTo(X(p[i]), Y(p[i + 1])); }
+    ctx.lineWidth = w; ctx.strokeStyle = color; ctx.setLineDash(dash || []); ctx.lineCap = cap; ctx.lineJoin = 'round'; ctx.stroke(); ctx.setLineDash([]); };
+  const main = list.filter(f => f.c === 'hn' || f.c === 'c13'), tr = list.filter(f => f.c === 'c45' || f.c === 'inc'), win = list.filter(f => f.c === 'hiv');
+  const tw = Math.max(1.35 * q, lw(1.9, 0.45)), mw = Math.max(1.6 * q, lw(2.6, 0.45));
+  draw(main, mw + 2.2 * q, '#ad9468'); draw(main, mw, '#fff6e2');                                                   // chemins principaux (classes HN à 3)
+  draw(tr, tw + 2.2 * q, 'rgba(255,253,245,.7)'); draw(tr, tw, '#7a5228', [Math.max(4.5 * q, lw(6, 0.4)), Math.max(2.2 * q, lw(3, 0.4))], 'butt'); // classes 4-5 et inconnues
+  draw(win, Math.max(1.1 * q, lw(1.5, 0.45)), '#7d97b3', [1.5 * q, 3 * q]);                                          // chemins d'hiver
+}
+
 // Rendu d'une tuile d'affichage (z, x, y) en image (512 px) ; au-delà de z14, sur-zoom net des données z14
 const VP_RS = 512;
 async function vplanRaster(z, x, y) {
@@ -2637,6 +2720,11 @@ async function vplanDraw(ctx, r, z, x, y, R, q, wait = true) {
     if (C) vpDrawContours(ctx, C, sx, sy, R / sub, z, q, R);
   }
   vpPaint2(ctx, r.t.L, P, z, q);
+  if (z >= 11) { // chemins forestiers officiels absents d'OSM
+    let a = aqfDone.get(r.t.k);
+    if (a === undefined) { if (wait) a = await aqfFor(r); else { const p2 = aqfFor(r).then(v => !!v); pending = pending ? Promise.all([pending, p2]).then(([u, v]) => u || v) : p2; } }
+    if (a && a.length) vpDrawAqf(ctx, a, z, x, y, R, q);
+  }
   return { pending }; // (objet : une promesse renvoyée telle quelle serait attendue)
 }
 
@@ -3201,7 +3289,7 @@ async function downloadDialog(opt = {}) {
     if (!ids.length && !vec.length && !vals.vec_role && !vals.vec_bathy && !vals.vec_hydro) { toast('Aucune source choisie'); continue; }
     levels = zoneLevels(ids, vals.z1 === 'max' ? null : +vals.z1);
     if (ids.includes('cadastre')) { ids.push('cadl'); levels.cadl = [16, 16]; }
-    if (ids.includes('vplan')) { ids.push('vdem'); levels.vdem = [3, 12]; }
+    if (ids.includes('vplan')) { ids.push('vdem', 'aqrf'); levels.vdem = [3, 12]; levels.aqrf = [12, 12]; }
     list = tilesFor(ids, B, levels, poly);
     const nv = list.filter(t => t[0] === 'vplan').length;
     if (nv > VP_DL_MAX) { // OpenFreeMap : 3000 tuiles au plus par téléchargement
@@ -3576,11 +3664,12 @@ function vecMapLists(B, poly, ovs) {
   for (let z = 3; z <= VP_MAXD; z++) { if (z === 13) continue; for (const [x, y] of cmTiles(B, poly, z)) v.push(['v', z, x, y]); }
   for (let z = 3; z <= VP_DEM_MAX; z++) { const set = new Set(); for (const [x, y] of cmTiles(B, poly, z)) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set.add(`${x + a}/${y + b}`); for (const k of set) { const [x, y] = k.split('/').map(Number); d.push(['d', z, x, y]); } }
   const ids = ovs.filter(id => VEC_OV_LEVELS[id]), lv = {}; for (const id of ids) lv[id] = VEC_OV_LEVELS[id];
+  ids.push('aqrf'); lv.aqrf = [12, 12]; // chemins forestiers officiels (complètent le plan)
   if (ids.includes('cadastre')) { ids.push('cadl'); lv.cadl = [16, 16]; }
   if (ids.length) o = tilesFor(ids, B, lv, poly).map(t => ['o', ...t]);
   return { v, d, o };
 }
-const vecMapEst = (L) => L.v.length * 30e3 + L.d.length * 70e3 + L.o.reduce((t, x) => t + (x[1] === 'cadastre' ? 9e3 : x[1] === 'cadl' ? 4e3 : 2e3), 0);
+const vecMapEst = (L) => L.v.length * 30e3 + L.d.length * 70e3 + L.o.reduce((t, x) => t + (x[1] === 'cadastre' ? 9e3 : x[1] === 'cadl' ? 4e3 : x[1] === 'aqrf' ? 60e3 : 2e3), 0);
 function cmVecInfo(v, body, B, poly) {
   const vec = v.base === 'vplan', zf = body.querySelector('[data-id=z]'), box = body.querySelector('#cmVec'); if (zf) zf.style.display = vec ? 'none' : '';
   if (!box) return; if (!vec) { box.innerHTML = ''; return; }
