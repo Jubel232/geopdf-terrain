@@ -216,6 +216,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  if (new URL(req.url).pathname.includes('/lac-perreault/')) return; // page 3D indépendante de l'app
   if (new URL(req.url).pathname.endsWith('/sw.js')) return; // vérification de version : toujours le réseau
   if (new URL(req.url).pathname.includes('/data/')) { // données : réseau d'abord, cache ensuite (hors ligne)
     e.respondWith((async () => {
