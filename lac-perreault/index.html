@@ -40,6 +40,10 @@ header p{margin:4px 0 0;color:#dfe8dd;font-size:16px}
 #coin [aria-pressed=true]{background:var(--papier);color:#17342d}
 #coin #bnoms{font-style:normal;font-size:19px}
 #coin svg{width:30px;height:30px;overflow:visible}
+#pos.vu svg{color:#7db8ff}#pos.vu path,#pos[aria-pressed=true] path{fill:currentColor}#pos.cherche svg{animation:bat 1.1s ease-in-out infinite alternate}@keyframes bat{from{opacity:1}to{opacity:.3}}
+#gps{position:fixed;left:16px;top:138px;max-width:min(330px,calc(100vw - 92px));padding:7px 13px 8px;border-radius:17px;background:#0c211de0;border:1px solid var(--trait);font-size:15px;line-height:1.25;font-variant-numeric:lining-nums tabular-nums;opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}#gps.on{opacity:1;visibility:visible}#gps{pointer-events:none}#gps a{color:#a9d0ff;pointer-events:auto}
+#moi{position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;opacity:0}#moi.on{opacity:1}#moi svg{position:absolute;left:-19px;top:-48px;width:38px;height:48px;filter:drop-shadow(0 3px 4px #0009)}
+@media(max-height:470px){#coin{grid-template-columns:auto auto;direction:rtl}div.pan{right:122px}}
 </style>
 <canvas id="vue" tabindex="0" aria-label="Maquette 3D du lac Perreault. Glisse pour tourner, pince pour zoomer."></canvas>
 <style>
@@ -63,10 +67,13 @@ header p{margin:4px 0 0;color:#dfe8dd;font-size:16px}
 .alt::after{content:"";display:block;width:12px;height:12px;margin:5px auto 0;border-radius:50%;border:3px solid #fff6e4;box-shadow:0 0 0 2px #14312b}
 </style>
 <div id="noms" aria-hidden="true"></div>
+<div id="moi" aria-hidden="true"><svg viewBox="0 0 38 48"><path d="M19 47C15 38 3 31 3 18a16 16 0 0 1 32 0c0 13-12 20-16 29z" fill="#1f6b57" stroke="#fff6e4" stroke-width="2"/><circle cx="20" cy="9" r="2.700" fill="#fff6e4"/><path d="M19 13.800 17.800 20l3.700 3.300 1 5.200M17.800 20l-1 4.300-3.300 4.200M19.500 14.500l2.800 3.700 3.200.900M26 15.500v13" fill="none" stroke="#fff6e4" stroke-width="2.200" stroke-linejoin="round" stroke-linecap="round"/><path d="M17.200 13.200l-3.300 1-.700 5 3 .600z" fill="#fff6e4"/></svg></div>
 <header><h1>Lac Perreault</h1><p>Saint-Michel-des-Saints, Matawinie</p></header>
 <div id="saison" role="group" aria-label="Saison"><button data-s="ete" aria-pressed="true">Été</button><button data-s="aut" aria-pressed="false">Automne</button><button data-s="hiv" aria-pressed="false">Hiver</button></div>
+<div id="gps" role="status"></div>
 <div id="coin">
 <button id="nord" aria-label="Remettre le nord en haut"><svg viewBox="-15 -15 30 30"><g id="aig"><path d="M0-13 4.6 0h-9.2z" fill="#d4513f"/><path d="M0 13 4.6 0h-9.2z" fill="#f4ecd8"/></g></svg></button>
+<button id="pos" aria-label="Ma position" aria-pressed="false"><svg viewBox="-15 -15 30 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M10-10-10.500-1.800-1.300 1.300 1.800 10.500z"/></svg></button>
 <button id="tour" aria-label="Faire tourner la maquette" aria-pressed="false"><svg viewBox="-15 -15 30 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.500-3.500A10 5.500 0 1 0 10 1.500"/><path d="M10.500-9v6h-6"/></svg></button>
 <button id="regla" aria-label="Réglages" aria-expanded="false"><svg viewBox="-15 -15 30 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M-9-6H1M7-6h2M-9 6h2M-1 6H9"/><circle cx="4" cy="-6" r="2.800"/><circle cx="-4" cy="6" r="2.800"/></svg></button>
 <button id="info" aria-label="À propos de la maquette" aria-expanded="false">i</button>
@@ -114,6 +121,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 </div>
 <div id="pan" class="pan" hidden>
 <p><b>Gestes.</b> Un doigt pour tourner, deux doigts pour zoomer et te déplacer. À la souris : clic gauche pour tourner, clic droit pour te déplacer, molette pour zoomer. Touche le terrain pour lire l’altitude, touche deux fois pour t’en approcher.</p>
+<p><b>Ma position.</b> Touche la flèche pour te voir sur la carte et activer le suivi. Déplace la carte pour mettre le suivi en pause, retouche la flèche pour le reprendre, puis encore une fois pour l’arrêter. Ta position reste dans ton appareil.</p>
 <p><b>Forêt.</b> La hauteur des arbres vient du LiDAR et les essences, de la carte écoforestière. L’emplacement exact de chaque arbre est tiré au hasard. Dans les milieux humides, les arbustes suivent la végétation basse mesurée au LiDAR ; le foin, l’herbe et les quenouilles sont illustratifs.</p>
 <p><b>Sol, eau et chemins.</b> Orthophoto du Québec à 60 cm hors forêt, rives des lacs tracées au LiDAR, chemins recalés sur la photo. Le grain de très près (gravier, herbe) et les vagues sont simulés.</p>
 <p><b>Bâtiments.</b> Couleurs de toits, quais et gros pylônes relevés sur l’orthophoto du gouvernement. La hauteur et la couleur des murs sont illustratives, sauf pour le camp, modélisé d’après une photo.</p>
@@ -152,7 +160,7 @@ function tri(a,b,c,d,u,v){ return u+v<=1?a+u*(b-a)+v*(c-a):d+(1-u)*(c-d)+(1-v)*(
 const X=x=>x/100-W2, Z=y=>y/100-D2, Y=h=>(h-R.z0)/100*ex, solY=(x,z)=>Y(haut((x+W2)*100,(z+D2)*100));
 
 // ---------- lumière commune à tous les matériaux
-const v3=(a=0,b=0,c=0)=>new THREE.Vector3(a,b,c), U={uSun:{value:v3(0,1,0)},uSunC:{value:v3()},uAmb:{value:v3()},uZen:{value:v3()},uHor:{value:v3()},uNad:{value:v3()},uFd:{value:400},uEx:{value:ex},uAut:{value:0},uHiv:{value:0},uNuit:{value:0},uDim:{value:new THREE.Vector2()},uFor:{value:1},uCb:{value:0},uT:{value:0},uTan:{value:1},uDisq:{value:v3(0,1,0)},tO:{value:null},tP:{value:null},tF:{value:null},uPx:{value:800},uPres:{value:1},uBox:{value:new THREE.Vector4()},tC:{value:null},tD:{value:null},tV:{value:null},tH:{value:null},uFen:{value:v3()},uCel:{value:new THREE.Vector2(1,1)},uS0:{value:.09},uK:{value:.002},tM:{value:null}};
+const v3=(a=0,b=0,c=0)=>new THREE.Vector3(a,b,c), U={uSun:{value:v3(0,1,0)},uSunC:{value:v3()},uAmb:{value:v3()},uZen:{value:v3()},uHor:{value:v3()},uNad:{value:v3()},uFd:{value:400},uEx:{value:ex},uAut:{value:0},uHiv:{value:0},uNuit:{value:0},uDim:{value:new THREE.Vector2()},uFor:{value:1},uCb:{value:0},uT:{value:0},uTan:{value:1},uDisq:{value:v3(0,1,0)},tO:{value:null},tP:{value:null},tF:{value:null},uPx:{value:800},uPres:{value:1},uBox:{value:new THREE.Vector4()},tC:{value:null},tD:{value:null},tV:{value:null},tH:{value:null},uFen:{value:v3()},uCel:{value:new THREE.Vector2(1,1)},uS0:{value:.09},uK:{value:.002},tM:{value:null},uMoi:{value:new THREE.Vector4()}};
 const GL=`
 uniform vec3 uSun,uSunC,uAmb,uZen,uHor,uNad,uDisq;uniform float uFd,uEx,uAut,uHiv,uNuit,uFor,uT,uTan;uniform vec2 uDim;
 vec3 ciel(vec3 d){float y=max(d.y,0.);vec3 c=mix(uHor,uZen,pow(y,.55));float g=max(dot(d,uDisq),0.);return c+uSunC*(pow(g,350.)*2.+pow(g,14.)*.10)*(1.-uNuit);}
@@ -342,12 +350,12 @@ const pgA=new THREE.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3);
 function planter(A,Q,lo,hi,x,z,ra,s0,mt){ const g1=new THREE.InstancedBufferGeometry(); g1.setAttribute('position',pgA); g1.setIndex([0,1,2,0,2,3]); g1.setAttribute('aP',new THREE.InstancedBufferAttribute(new Float32Array(A),4)); g1.setAttribute('aR',new THREE.InstancedBufferAttribute(new Float32Array(Q),2)); const o=new THREE.Mesh(g1,mt||arbreMat); o.frustumCulled=false; scene.add(o); const c=[]; for(let l=0,i=Q.length/2;l<12;l++){ while(i>0&&Q[i*2-2]>=4**-l) i--; c.push(i); } bosquets.push({o,g1,c,n:Q.length/2,x,z,lo:(lo-R.z0)/100,hi:(hi-R.z0)/100+.3,r:ra,s0}); }
 function foret(ac,aa){
   const S0=PETIT?.088:.070; U.uS0.value=S0; U.tR={value:planche(ac,aa)};
-  const src={side:THREE.DoubleSide,extensions:{derivatives:true,shaderTextureLOD:true},vertexShader:`attribute vec4 aP;attribute vec2 aR;uniform sampler2D tO;uniform float uS0,uK,uPx,uPres;varying vec2 vT;varying vec3 vC,vB,vS,vH,vL;varying vec4 vI;varying vec2 vF;
+  const src={side:THREE.DoubleSide,extensions:{derivatives:true,shaderTextureLOD:true},vertexShader:`attribute vec4 aP;attribute vec2 aR;uniform sampler2D tO;uniform vec4 uMoi;uniform float uS0,uK,uPx,uPres;varying vec2 vT;varying vec3 vC,vB,vS,vH,vL;varying vec4 vI;varying vec2 vF;
     vec3 c8(float i,vec3 a,vec3 b,vec3 c,vec3 d,vec3 e,vec3 f,vec3 g,vec3 h){return i<.5?a:i<1.5?b:i<2.5?c:i<3.5?d:i<4.5?e:i<5.5?f:i<6.5?g:h;}
     void main(){float ty=floor(aP.w/64.),h=aP.w-ty*64.,ced=step(7.5,ty),con=max(step(ty,3.5),ced),mel=step(2.5,ty)*step(ty,3.5);vec3 b=vec3(aP.x,aP.y*uEx-.012,aP.z);float d=distance(cameraPosition,b),lv=max(0.,log2(uK*d/uS0)-1.2*smoothstep(50.,180.,d)),ln=floor(lv),lt=smoothstep(.72,1.,lv-ln),f=exp2(-2.*ln),s=uS0*exp2(ln+lt),g=1.;
     float r1=h21(aP.xz*1.7),r2=h21(aP.zx*2.3+4.1),r3=h21(aP.xz*.9+9.7),r4=h21(aP.zx*3.1+2.3),jeune=smoothstep(9.,4.,h);
     float lar=c8(ty,vec3(.94),vec3(.72),vec3(1.20),vec3(.92),vec3(1.20),vec3(1.28),vec3(1.62),vec3(1.54)).x;
-    float dia=s*lar*(.78+.60*r1)*mix(1.,.72,jeune),ht=h*.01*(1.+(uEx-1.)*.42)*(.82+.36*r2);ht=max(ht,dia*mix(.86,1.35,con));float vu=uFor*(aR.x<f*.25?1.:aR.x<f?1.-smoothstep(0.,1.,lt*1.6-r4*.6):0.)*smoothstep(-.4,.8,aR.y-min(dia*41.,33.)-.3)*smoothstep(.22,.38,d/uPres);
+    float dia=s*lar*(.78+.60*r1)*mix(1.,.72,jeune),ht=h*.01*(1.+(uEx-1.)*.42)*(.82+.36*r2);ht=max(ht,dia*mix(.86,1.35,con));float vu=uFor*(aR.x<f*.25?1.:aR.x<f?1.-smoothstep(0.,1.,lt*1.6-r4*.6):0.)*smoothstep(-.4,.8,aR.y-min(dia*41.,33.)-.3)*smoothstep(.22,.38,d/uPres);if(uMoi.w>.5){vec3 ab=uMoi.xyz-cameraPosition,q=b+vec3(0.,ht*.5,0.);float k=clamp(dot(q-cameraPosition,ab)/dot(ab,ab),0.,1.);vu*=smoothstep(.10,.24,distance(q,cameraPosition+ab*k)-dia*.15);}
     float nu=step(r3*.96+.02,uHiv)*max(1.-con,mel);
     float col=ced>.5?8.:ty<1.5?floor(r4*2.999):ty<2.5?3.+step(.5,r4):ty<3.5?5.+nu:ty<5.5?(nu>.5?14.:10.)+step(.5,r4):(nu>.5?12.+step(.5,r4):7.+floor(r4*2.999));
     vec3 m=b+vec3(0.,ht*.5*g,0.),z=cameraPosition-m;float D=length(z);z/=D;vec3 dr=normalize(vec3(z.z,0.,-z.x)+vec3(1e-5,0.,0.)),up=cross(z,dr);float pc=(r3-.5)*.13,cp=cos(pc),sp=sin(pc);vec3 R=dr*cp+up*sp,V=up*cp-dr*sp;
@@ -494,11 +502,11 @@ const SEUIL=[0,0,20,30,52,85,190], pv=v3(); let voir=true, alt=null;
 const cache=(x,y,z)=>{ const c=cam.position, dx=c.x-x, dy=c.y-y, dz=c.z-z, l=Math.hypot(dx,dy,dz), top=2.62*ex; let s=.4;
   while(s<l){ const px=x+dx/l*s, py=y+dy/l*s, pz=z+dz/l*s; if(py>top||Math.abs(px)>W2||Math.abs(pz)>D2) return false; if(solY(px,pz)>py+.05) return true; s+=Math.max(.18,s*.06); } return false; };
 function placer(){
-  const w=innerWidth,h=innerHeight,occ=[],liste=alt?[alt,...noms]:noms, bas=$('bas').offsetTop+20, f=h/2/Math.tan(cam.fov*DEG/2);
+  const w=innerWidth,h=innerHeight,occ=[],liste=alt?[alt,...noms]:noms, bas=$('bas').offsetTop+20, f=h/2/Math.tan(cam.fov*DEG/2); { const b=placerMoi(w,h); if(b) occ.push(b); }
   for(const n of liste){ const x=X(n.x),z=Z(n.y),y=Y(n.h)+(n.k=='alt'?0:n.k=='camp'?.05:n.k=='lac'?.08:.32); pv.set(x,y,z); const dist=pv.distanceTo(cam.position), km=f*10/dist; if(n.k=='camp'&&dist<2.6){ n.d.classList.toggle('on',n.on=false); continue; } pv.project(cam);
     const px=(pv.x+1)/2*w, py=(1-pv.y)/2*h, x0=px-n.w/2, y0=n.k=='camp'?py-n.ht:n.k=='alt'?py-n.ht+9:n.k=='som'?py-8:py-n.ht/2, fixe=n.k=='camp'||n.k=='alt';
     let ok=(voir||fixe)&&pv.z<1&&km>SEUIL[n.p]&&px>-20&&px<w+20&&py>0&&y0+n.ht<bas;
-    if(ok&&n.k!='alt'){ if(x0<2||x0+n.w>w-2||y0<4||(y0<136&&x0<250)||(y0<222&&x0+n.w>w-62)) ok=false; else if(!fixe) ok=!occ.some(o=>x0<o[2]&&x0+n.w>o[0]&&y0<o[3]&&y0+n.ht>o[1]); }
+    if(ok&&n.k!='alt'){ if(x0<2||x0+n.w>w-2||y0<4||(y0<136&&x0<250)||(y0<COIN.b&&x0+n.w>COIN.g)) ok=false; else if(!fixe) ok=!occ.some(o=>x0<o[2]&&x0+n.w>o[0]&&y0<o[3]&&y0+n.ht>o[1]); }
     if(ok&&n.k!='camp') ok=!cache(x,y+.03,z); if(ok) occ.push([x0-5,y0-3,x0+n.w+5,y0+n.ht+3]);
     if(n.on!==ok){ n.on=ok; n.d.classList.toggle('on',ok); } if(ok||n.vu) n.d.style.transform=`translate(${x0.toFixed(1)}px,${y0.toFixed(1)}px)`; n.vu=ok; }
 }
@@ -526,8 +534,9 @@ function ensemble(){
   for(const x of [-1,1]) for(const z of [-1,1]) for(const y of [-8,2*ex]){ const q=v3(x*(W2+2.4),y,z*(D2+2.4)).sub(t), p=q.dot(d); D=Math.max(D,p+Math.abs(q.dot(r))/(k*cam.aspect*(large?.95:.99)),p+Math.abs(q.dot(u))/(k*lib*.97)); }
   return {t,az,el,D}; }
 const VUES={tout:['Vue d’ensemble'],camp:['Le camp',272640,5165225,-50,12,.84],perr:['Lac Perreault',272640,5165240,24,27,17],eng:['Lac England',272700,5166500,38,24,44],tref:['Lac du Trèfle',272600,5162650,-16,25,38],pistes:['Pistes et mine',270450,5166950,4,32,34],pierres:['Lac aux Pierres',269800,5165350,20,22,32],kaia:['Lac Kaiagamac',274850,5168150,46,25,42]};
-function viser(p){ const a=etat(), D=clamp(Math.min(a.D*.4,24),.7,24); choix=''; for(const b of $('lieux').children) b.setAttribute('aria-pressed',false); tourner(false); const c={t:p.clone(),az:a.az,el:clamp(a.el,14,62),D:Math.min(D,a.D)}; if(CALME){ poser(c); vol=null; } else vol={a,b:c,s:performance.now(),ms:1150}; sale=true; }
+function viser(p){ pause(); const a=etat(), D=clamp(Math.min(a.D*.4,24),.7,24); choix=''; for(const b of $('lieux').children) b.setAttribute('aria-pressed',false); tourner(false); const c={t:p.clone(),az:a.az,el:clamp(a.el,14,62),D:Math.min(D,a.D)}; if(CALME){ poser(c); vol=null; } else vol={a,b:c,s:performance.now(),ms:1150}; sale=true; }
 function aller(k,vite){
+  pause();
   choix=k; for(const b of $('lieux').children) b.setAttribute('aria-pressed',b.dataset.k==k);
   let c; if(k=='tout') c=ensemble(); else { const [,E,N,az,el,D]=VUES[k], x=X(E-R.E0), z=Z(R.N1-N), p=innerWidth/innerHeight; cadre(); c={t:v3(x,solY(x,z),z),az,el,D:D*(p<.8?1.45:1)}; }
   tourner(false); if(vite||CALME){ poser(c); vol=null; } else { const a=etat(); let q=c.az-a.az; q=((q+540)%360)-180; vol={a,b:{...c,az:a.az+q},s:performance.now(),ms:1900}; } sale=true; }
@@ -535,23 +544,89 @@ const etat=()=>{ const o=cam.position.clone().sub(ctl.target),D=o.length(); retu
 const poser=c=>{ ctl.target.copy(c.t); cam.position.copy(c.t).addScaledVector(dir(c.az,c.el),c.D); ctl.update(); };
 const tourner=o=>{ ctl.autoRotate=o; $('tour').setAttribute('aria-pressed',o); sale=true; };
 
+// ---------- ma position : GPS du téléphone placé en MTM 8 (EPSG:2950), avec mode suivi
+let moi=null, suivi=false, gps=null, geste=false, cap=null, coursGPS=null, veille=null, halo=null, COIN={g:0,b:222}; const DECL=-13.7;
+function mtm(lat,lon){ // projection de Mercator transverse (GRS80), puis passage du repère du GPS (ITRF, 2027) au NAD83(SCRS)
+  const a=6378137,e=.00669438002290,k0=.9999,p=lat*DEG,s=Math.sin(p),c=Math.cos(p),t=Math.tan(p)**2,ep=e/(1-e),n=a/Math.sqrt(1-e*s*s),C=ep*c*c,A=(lon+73.5)*DEG*c;
+  const M=a*((1-e/4-3*e*e/64-5*e**3/256)*p-(3*e/8+3*e*e/32+45*e**3/1024)*Math.sin(2*p)+(15*e*e/256+45*e**3/1024)*Math.sin(4*p)-35*e**3/3072*Math.sin(6*p));
+  return [304800+k0*n*(A+(1-t+C)*A**3/6+(5-18*t+t*t+72*C-58*ep)*A**5/120)+.685, k0*(M+n*Math.tan(p)*(A*A/2+(5-t+9*C+4*C*C)*A**4/24+(61-58*t+t*t+600*C-330*ep)*A**6/720))-1.224]; }
+let msgT=0; const dire=(t,ms)=>{ const b=$('gps'); clearTimeout(msgT); if(b.textContent!==t) b.textContent=t; b.classList.toggle('on',!!t); if(ms) msgT=setTimeout(()=>b.classList.remove('on'),ms); };
+const nf=(v,d=0)=>v.toFixed(d).replace('.',',');
+function etatGPS(){ const b=$('pos'); b.setAttribute('aria-pressed',suivi&&!!moi); b.classList.toggle('cherche',gps!==null&&!moi); b.classList.toggle('vu',!!moi&&!suivi); b.setAttribute('aria-label',gps===null?'Ma position':!moi?'Arrêter la recherche de ma position':suivi?'Arrêter le suivi':'Reprendre le suivi');
+  if(!moi) return; dire(moi.acc>300?`Position approximative, à ± ${moi.acc<1000?nf(moi.acc)+' m':nf(moi.acc/1000,1)+' km'}`:`${suivi?'Suivi activé':'Suivi en pause'} · ${nf(haut(moi.bx,moi.by))} m · ± ${nf(Math.max(1,moi.acc))} m`); }
+async function garderEcran(){ try{ if(gps!==null&&document.visibilityState=='visible'&&navigator.wakeLock) veille=await navigator.wakeLock.request('screen'); }catch{} }
+document.addEventListener('visibilitychange',garderEcran);
+function pause(){ if(!suivi) return; suivi=false; etatGPS(); }
+function rejoindre(){ suivi=true; choix=''; for(const b of $('lieux').children) b.setAttribute('aria-pressed',false); tourner(false); const a=etat(), x=X(moi.bx), z=Z(moi.by), c={t:v3(x,solY(x,z),z),az:a.az,el:clamp(a.el,24,60),D:clamp(a.D,1.6,innerWidth<innerHeight?4.2:3.2)};
+  if(CALME){ poser(c); vol=null; } else vol={a,b:c,s:performance.now(),ms:c.t.distanceTo(a.t)>8||a.D>20?1700:800}; sale=true; etatGPS(); }
+function position(p){ const c=p.coords, [E,N]=mtm(c.latitude,c.longitude), x=E-R.E0, y=R.N1-N, acc=c.accuracy||0; coursGPS=c.heading!=null&&!isNaN(c.heading)&&c.speed>.7?c.heading:null;
+  if(!(x>0&&y>0&&x<R.gw&&y<R.gh)){ const d=Math.hypot(x-7294,y-3963); if(moi){ moi=null; suivi=false; sale=true; } etatGPS(); dire(`Tu es hors de la carte, à ${d<10000?nf(d/1000,1):nf(d/1000)} km du camp`); return; }
+  if(!moi){ moi={x,y,bx:x,by:y,acc}; rejoindre(); return; }
+  const d=Math.hypot(x-moi.bx,y-moi.by), k=d<Math.max(2,acc*.35)?.25:1; moi.bx+=(x-moi.bx)*k; moi.by+=(y-moi.by)*k; moi.acc=acc; sale=true; etatGPS(); }
+function boussole(e){ let h=typeof e.webkitCompassHeading=='number'?e.webkitCompassHeading:e.absolute&&e.alpha!=null?360-e.alpha:null; if(h==null||isNaN(h)) return; h=(h+((screen.orientation&&screen.orientation.angle)||window.orientation||0)+DECL+720)%360; if(cap!=null&&Math.abs((h-cap+540)%360-180)<4) return; cap=h; if(moi) sale=true; }
+function arreterGPS(){ if(gps!==null) navigator.geolocation.clearWatch(gps); gps=null; moi=null; suivi=false; cap=coursGPS=null; removeEventListener('deviceorientationabsolute',boussole); removeEventListener('deviceorientation',boussole); try{ veille&&veille.release(); }catch{} veille=null; dire(''); etatGPS(); sale=true; }
+function demarrerGPS(){
+  if(window.top!==window.self){ const b=$('gps'); dire('La position fonctionne seulement dans la version web : '); const l=document.createElement('a'); l.href='https://jubel232.github.io/geopdf-terrain/lac-perreault/'; l.target='_blank'; l.rel='noopener'; l.textContent='ouvrir'; b.append(l); return; }
+  if(!navigator.geolocation){ dire('Cet appareil ne donne pas sa position',6000); return; }
+  const ecoute=()=>addEventListener('ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation',boussole);
+  try{ if(typeof DeviceOrientationEvent!='undefined'&&typeof DeviceOrientationEvent.requestPermission=='function') DeviceOrientationEvent.requestPermission().then(r=>{ if(r=='granted') ecoute(); }).catch(()=>{}); else ecoute(); }catch{}
+  gps=navigator.geolocation.watchPosition(position,e=>{ if(e.code==1){ arreterGPS(); dire('Position refusée. Permets la localisation pour ce site dans les réglages de ton navigateur.',9000); } else if(!moi) dire('Signal GPS introuvable, je continue de chercher…'); },{enableHighAccuracy:true,maximumAge:2000,timeout:30000});
+  dire('Recherche du signal GPS…'); etatGPS(); garderEcran(); }
+function avancer(dt){ if(typeof geste=='number'&&--geste<=0){ geste=false; if(suivi&&moi&&Math.hypot(ctl.target.x-X(moi.x),ctl.target.z-Z(moi.y))>etat().D*.10) pause(); }
+  if(!moi) return; const dx=moi.bx-moi.x, dy=moi.by-moi.y, l=Math.hypot(dx,dy);
+  if(l>.05){ const k=l>400?1:1-Math.exp(-dt/420); moi.x+=dx*k; moi.y+=dy*k; sale=true; if(l<400&&l>.6){ moi.sens=Math.atan2(dx,-dy)/DEG; } moi.pas=(moi.pas||0)+l*k; moi.va=Math.min(1,l*k/dt*900); } else if(moi.va>0){ moi.va=moi.va<.03?0:moi.va*Math.exp(-dt/220); sale=true; }
+  { const h=coursGPS??cap??moi.sens??180, q=((h-(moi.h??h)+540)%360)-180; if(moi.h==null) moi.h=h; else if(Math.abs(q)>.6){ moi.h=(moi.h+q*(1-Math.exp(-dt/240))+360)%360; sale=true; } }
+  if(suivi&&!vol&&!geste){ const g=ctl.target, x=X(moi.x), z=Z(moi.y), d=v3(x-g.x,solY(x,z)-g.y,z-g.z), n=d.length(); if(n>2e-4){ if(n>.004) d.multiplyScalar(1-Math.exp(-dt/260)); g.add(d); cam.position.add(d); sale=true; } } }
+const pm1=v3(); let marcheur=null;
+function randonneur(){ // modelé en mètres, face vers +z
+  const G=new THREE.Group(), M=(c,m)=>{ const k=srgb(c||'#ffffff'); return new THREE.MeshLambertMaterial(m?{map:m,emissive:new THREE.Color(.20,.20,.20),emissiveMap:m}:{color:k,emissive:k.clone().multiplyScalar(.20)}); };
+  const t=document.createElement('canvas'); t.width=t.height=128; { const g=t.getContext('2d'); g.fillStyle='#b32a20'; g.fillRect(0,0,128,128); g.fillStyle='rgba(18,12,14,.55)'; for(let i=0;i<4;i++){ g.fillRect(i*32,0,14,128); g.fillRect(0,i*32,128,14); } g.fillStyle='rgba(240,205,160,.30)'; for(let i=0;i<4;i++){ g.fillRect(i*32+21,0,2,128); g.fillRect(0,i*32+21,128,2); } } const car=new THREE.CanvasTexture(t); car.encoding=THREE.sRGBEncoding; car.wrapS=car.wrapT=THREE.RepeatWrapping; car.repeat.set(3,2); car.anisotropy=8;
+  const ch=M('',car), pan=M('#3c4a52'), peau=M('#dba580'), poil=M('#4a2f1f'), tuque=M('#24433a'), creme=M('#efe4cb'), botte=M('#57391f'), semelle=M('#241c17'), sac=M('#66743d'), sacf=M('#4d5a2e'), cuir=M('#6d4524'), rouleau=M('#c27a30'), bois=M('#b98a52');
+  const aj=(p,g,m,x=0,y=0,z=0,s,rx=0,ry=0,rz=0)=>{ const o=new THREE.Mesh(g,m); o.position.set(x,y,z); if(s) o.scale.set(...s); o.rotation.set(rx,ry,rz); o.frustumCulled=false; p.add(o); return o; }, ca=(r,l)=>new THREE.CapsuleGeometry(r,l,6,16), sp=r=>new THREE.SphereGeometry(r,20,14), gr=(p,x,y,z)=>{ const o=new THREE.Group(); o.position.set(x,y,z); p.add(o); return o; };
+  const cy=(r,l)=>new THREE.CylinderGeometry(r,r,l,14), H_=gr(G,0,0,0);
+  aj(H_,new THREE.LatheGeometry([[0,.84],[.165,.85],[.178,.93],[.160,1.06],[.182,1.24],[.196,1.35],[.170,1.44],[.085,1.50],[0,1.51]].map(q=>new THREE.Vector2(...q)),26),ch,0,0,0,[1,1,.68]);
+  aj(H_,cy(.168,.045),cuir,0,.915,0,[1.05,1,.72]); aj(H_,new THREE.TorusGeometry(.078,.026,10,20),ch,0,1.505,0,[1,1,.9],Math.PI/2); aj(H_,ca(.052,.07),peau,0,1.54,.005);
+  const T=gr(H_,0,1.67,.012); aj(T,sp(.104),peau,0,0,0,[.90,1.14,1]); aj(T,sp(.094),poil,0,-.046,.018,[.98,.86,.96]); aj(T,sp(.074),peau,0,.012,.043,[.98,.72,.90]); aj(T,sp(.018),peau,0,.004,.108,[.9,1.1,1]); aj(T,sp(.100),poil,0,.012,-.016,[.97,1.05,.98]);
+  aj(T,new THREE.SphereGeometry(.112,22,12,0,Math.PI*2,0,Math.PI/2),tuque,0,.040,-.004,[.97,1.22,1.02]); aj(T,new THREE.TorusGeometry(.101,.022,10,26),creme,0,.050,-.004,[.98,1.03,1.25],Math.PI/2); aj(T,sp(.036),creme,0,.192,-.004);
+  // sac à dos
+  aj(H_,ca(.150,.23),sac,0,1.20,-.205,[1.04,1,.62]); aj(H_,sp(.158),sacf,0,1.345,-.205,[1.03,.52,.68]); aj(H_,ca(.085,.08),sacf,0,1.10,-.295,[1.15,1,.55]); for(const k of [-1,1]){ aj(H_,ca(.045,.12),sacf,k*.170,1.12,-.205); aj(H_,ca(.017,.27),cuir,k*.105,1.31,.118,[1,1,.8],-.10); aj(H_,ca(.017,.12),cuir,k*.110,1.475,-.02,[1,1,.8],Math.PI/2); }
+  aj(H_,ca(.064,.27),rouleau,0,1.475,-.215,0,0,0,Math.PI/2); for(const k of [-.1,.1]) aj(H_,new THREE.TorusGeometry(.066,.008,8,18),cuir,k,1.475,-.215,0,0,Math.PI/2);
+  const J=[-1,1].map(k=>{ const h=gr(H_,k*.088,.90,0); aj(h,ca(.086,.27),pan,0,-.19,0); const g=gr(h,0,-.42,0); aj(g,ca(.066,.25),pan,0,-.16,0); aj(g,ca(.072,.10),botte,0,-.30,0); aj(g,ca(.057,.135),botte,0,-.405,.045,[1.05,1,.92],Math.PI/2); aj(g,ca(.058,.140),semelle,0,-.438,.045,[1.08,1,.50],Math.PI/2);
+    const q=gr(g,0,-.462,.05); aj(q,new THREE.TorusGeometry(.125,.013,8,30),bois,0,0,0,[1,2.5,1],Math.PI/2); aj(q,new THREE.CircleGeometry(.12,24),new THREE.MeshLambertMaterial({color:srgb('#d8b98a'),transparent:true,opacity:.55,side:THREE.DoubleSide}),0,0,0,[1,2.45,1],-Math.PI/2); return {h,g,q}; });
+  const B=[-1,1].map(k=>{ const e=gr(H_,k*.205,1.395,0); e.rotation.z=k*.13; aj(e,ca(.062,.20),ch,0,-.125,0); const g=gr(e,0,-.285,0); aj(g,ca(.050,.18),ch,0,-.115,0); aj(g,cy(.052,.03),creme,0,-.215,0); aj(g,sp(.050),peau,0,-.262,0,[.85,1.15,1]); return {e,g}; });
+  const baton=gr(B[1].g,0,-.262,.045); aj(baton,cy(.015,1.36),bois,0,-.36,0); aj(baton,sp(.026),cuir,0,.32,0);
+  const pose=(ph,a)=>{ [0,1].forEach(i=>{ const s=ph+i*Math.PI; J[i].h.rotation.x=-Math.sin(s)*.50*a+(i?.07:-.05)*(1-a); J[i].g.rotation.x=Math.max(0,Math.cos(s))*.85*a+.05; B[i].e.rotation.x=Math.sin(s)*.42*a+(i?-.30:.04); B[i].g.rotation.x=i?-.85+.25*Math.sin(s)*a:-.28-.18*a; }); baton.rotation.x=-(B[1].e.rotation.x+B[1].g.rotation.x)-.06+.22*Math.sin(ph)*a; H_.position.y=-.025*a*Math.abs(Math.sin(ph)); H_.rotation.x=.05*a; T.rotation.x=-.04*a; };
+  // ombre douce au sol et faisceau de direction
+  const o=document.createElement('canvas'); o.width=o.height=64; { const g=o.getContext('2d'), d=g.createRadialGradient(32,32,2,32,32,31); d.addColorStop(0,'rgba(8,14,10,.75)'); d.addColorStop(.45,'rgba(8,14,10,.42)'); d.addColorStop(1,'rgba(8,14,10,0)'); g.fillStyle=d; g.fillRect(0,0,64,64); }
+  const om=new THREE.Mesh(new THREE.PlaneGeometry(1.5,1.5).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(o),transparent:true,depthWrite:false,depthTest:false})); om.renderOrder=6.2; om.frustumCulled=false;
+  const n=14, fg=new THREE.BufferGeometry(), C=[], I=[]; for(let i=0;i<=n;i++){ const b=1-Math.abs(i/n*2-1)**2.4; for(const v of [.62,.30,0]) C.push(1,.86,.52,v*b); if(i) for(let k=0;k<2;k++){ const a=(i-1)*3+k, c=i*3+k; I.push(a,a+1,c,c,a+1,c+1); } } fg.setAttribute('position',new THREE.BufferAttribute(new Float32Array((n+1)*9),3)); fg.setAttribute('color',new THREE.Float32BufferAttribute(C,4)); fg.setIndex(I); const fa=new THREE.Mesh(fg,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthTest:false,depthWrite:false,side:THREE.DoubleSide})); fa.renderOrder=6.1; fa.frustumCulled=false;
+  G.traverse(m=>{ if(m.isMesh){ m.renderOrder=7; m.material.transparent=true; } }); scene.add(G,om,fa); return {G,om,fa,n,pose,J}; }
+function placerMoi(w,h){ const e=$('moi'); if(!moi){ e.classList.remove('on'); if(marcheur) marcheur.G.visible=marcheur.om.visible=marcheur.fa.visible=false; return null; }
+  const x=X(moi.x), z=Z(moi.y), y=solY(x,z); pm1.set(x,y,z).project(cam); const px=(pm1.x+1)/2*w, py=(1-pm1.y)/2*h, ok=!(marcheur&&marcheur.G.visible)&&pm1.z<1&&px>-20&&px<w+20&&py>-20&&py<h+60;
+  e.classList.toggle('on',ok); if(ok) e.style.transform=`translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`; return pm1.z<1?[px-20,py-48,px+20,py+6]:null; }
+function poserMarcheur(){ const x=X(moi.x), z=Z(moi.y), y=solY(x,z), d=cam.position.distanceTo(pm1.set(x,y,z)); if(!marcheur) marcheur=randonneur(); const {G,om,fa,n,pose,J}=marcheur, vu=d<8&&!cache(x,y+.05,z); G.visible=om.visible=vu; fa.visible=vu&&(coursGPS??cap)!=null; if(!vu) return;
+  const k=Math.max(.0125,Math.min(50,innerHeight*.085)*d*2*Math.tan(cam.fov*DEG/2)/innerHeight/1.85), a=(moi.h+.3)*DEG; G.position.set(x,y,z); G.scale.setScalar(k); G.rotation.y=Math.PI-a; pose((moi.pas||0)/(k*100*.72)*Math.PI,moi.va||0); for(const j of J) j.q.visible=U.uHiv.value>.5;
+  const g=.03; om.position.set(x,y+k*.02,z); om.scale.setScalar(k); om.quaternion.setFromUnitVectors(v3(0,1,0),v3(solY(x-g,z)-solY(x+g,z),2*g,solY(x,z-g)-solY(x,z+g)).normalize());
+  if(fa.visible){ const P=fa.geometry.attributes.position; for(let i=0;i<=n;i++) [.35,1.5,3.6].forEach((r_,q)=>{ const b=a+(i/n-.5)*1.05, u=clamp(x+Math.sin(b)*r_*k,-W2,W2), t=clamp(z-Math.cos(b)*r_*k,-D2,D2); P.setXYZ(i*3+q,u,solY(u,t)+k*.03,t); }); P.needsUpdate=true; } }
+function poserHalo(){ if(moi){ const x=X(moi.x), z=Z(moi.y); U.uMoi.value.set(x,solY(x,z)+.02,z,1); poserMarcheur(); if(!halo){ const g=new THREE.BufferGeometry(), I=[]; g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(65*3),3)); for(let i=1;i<=64;i++) I.push(0,i,i%64+1); g.setIndex(I); halo=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:srgb('#ffe9b8'),transparent:true,opacity:.16,depthTest:false,depthWrite:false,side:THREE.DoubleSide})); halo.frustumCulled=false; halo.renderOrder=6; scene.add(halo); } } else U.uMoi.value.w=0; if(!halo||!moi) { if(halo) halo.visible=false; return; } const ra=Math.min(moi.acc,1500)/100, x=X(moi.x), z=Z(moi.y); const rp=ra*innerHeight/(cam.position.distanceTo(pm1.set(x,solY(x,z),z))*2*Math.tan(cam.fov*DEG/2)); halo.material.opacity=.15*clamp((innerHeight*.42-rp)/(innerHeight*.25),0,1); halo.visible=rp>16&&halo.material.opacity>.01; if(!halo.visible) return; const P=halo.geometry.attributes.position; for(let i=0;i<=64;i++){ const a=i/64*2*Math.PI, q=clamp(x+(i?Math.cos(a)*ra:0),-W2,W2), t=clamp(z+(i?Math.sin(a)*ra:0),-D2,D2); P.setXYZ(i,q,solY(q,t)+.004,t); } P.needsUpdate=true; }
+
 let finVague=0,dernier=0,avant=0,lent=0,vite=0,vie=0,dpr=1;
 function boucle(t){
   requestAnimationFrame(boucle); const dt=t-avant; avant=t;
   if(vol){ const k=Math.min(1,(t-vol.s)/vol.ms), e=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2, {a,b}=vol, m=(p,q)=>p+(q-p)*e, arc=1+.25*Math.sin(Math.PI*k)*Math.min(1,a.t.distanceTo(b.t)/60);
     poser({t:a.t.clone().lerp(b.t,e),az:m(a.az,b.az),el:m(a.el,b.el),D:Math.exp(m(Math.log(a.D),Math.log(b.D)))*arc}); if(k==1) vol=null; sale=true; }
   else ctl.update();
-  if(typeof fondu=='function') fondu(t);
+  avancer(Math.min(dt,200)); if(typeof fondu=='function') fondu(t);
   const vague=!CALME&&!M3.fige&&U.uHiv.value<.5&&t<finVague&&t-dernier>30&&cam.position.distanceTo(ctl.target)<45;
   if(sale&&!vague) finVague=t+45000; if(!sale&&!vague) return; const bouge=sale; sale=false; dernier=t;
   // s'adapte à l'appareil : moins de pixels, puis moins d'arbres au loin, si l'image saccade
   if(dt<250&&vie++>8){ if(dt>38) lent++; else if(dt<19) vite++; if(lent+vite>24){ if(lent>14){ if(dpr>1.3){ dpr=Math.max(1.3,dpr*.85); rendu.setPixelRatio(dpr); rendu.setSize(innerWidth,innerHeight,false); } else if(qualite<2) qualite*=1.42; } lent=vite=0; } }
   const g=ctl.target; g.x=clamp(g.x,-W2,W2); g.z=clamp(g.z,-D2,D2); const p=cam.position; if(Math.abs(p.x)<W2+2&&Math.abs(p.z)<D2+2) p.y=Math.max(p.y,solY(p.x,p.z)+clamp(p.distanceTo(g)*.09,.03,.75)); else p.y=Math.max(p.y,-6);
   const D=p.distanceTo(g); cam.near=clamp(D*.05,.012,6); cam.updateProjectionMatrix(); cam.lookAt(g); cam.updateMatrixWorld(); U.uFd.value=D*6+45; U.uPres.value=D; U.uT.value=CALME?0:t/2600; densite(); semer();
-  rendu.render(scene,cam); placer(); $('aig').setAttribute('transform',`rotate(${etat().az.toFixed(1)})`);
+  poserHalo(); rendu.render(scene,cam); placer(); $('aig').setAttribute('transform',`rotate(${etat().az.toFixed(1)})`);
   if(bouge){ clearTimeout(minut); minut=setTimeout(finesse,220); } }
 
-const taille=()=>{ rendu.setPixelRatio(dpr); rendu.setSize(innerWidth,innerHeight,false); cadre(); mesurer(); if(choix=='tout'&&!vol) poser(ensemble()); sale=true; };
+const taille=()=>{ { const c=$('coin').getBoundingClientRect(); COIN={g:c.left-4,b:c.bottom+4}; } rendu.setPixelRatio(dpr); rendu.setSize(innerWidth,innerHeight,false); cadre(); mesurer(); if(choix=='tout'&&!vol) poser(ensemble()); sale=true; };
 const setEx=v=>{ const r=v/ex; ex=v; U.uEx.value=v; terre.scale.y=ex; caler(); { const dy=ctl.target.y*(r-1); ctl.target.y+=dy; cam.position.y+=dy; } $('rv').textContent='× '+v.toFixed(1).replace('.',','); lumiere(); };
 const M3=window.M3={attente:()=>attente,solY,cases:()=>[...cases].map(([k,i])=>k+':'+i+(SOL.has(i)?'':'x')).join(' ')};
 
@@ -568,10 +643,11 @@ async function depart(){
   hO=new Float32Array(ON*OM); dO=new Uint8Array(ON*OM).fill(255); for(let j=0;j<OM;j++) for(let i=0;i<ON;i++) hO[j*ON+i]=(haut(i/(ON-1)*R.gw,j/(OM-1)*R.gh)-R.z0)/100;
   U.tO.value=new THREE.DataTexture(dO,ON,OM,THREE.RedFormat); Object.assign(U.tO.value,{magFilter:THREE.LinearFilter,minFilter:THREE.LinearFilter,needsUpdate:true});
   ctl=new THREE.OrbitControls(cam,$('vue')); Object.assign(ctl,{enableDamping:true,dampingFactor:.09,rotateSpeed:.55,zoomSpeed:.9,screenSpacePanning:false,minDistance:.35,maxDistance:800,minPolarAngle:.05,maxPolarAngle:1.53,autoRotateSpeed:.55});
-  ctl.addEventListener('change',()=>{ sale=true; }); ctl.addEventListener('start',()=>{ vol=null; tourner(false); if(choix){ choix=''; for(const b of $('lieux').children) b.setAttribute('aria-pressed',false); } });
+  ctl.addEventListener('change',()=>{ sale=true; }); ctl.addEventListener('end',()=>{ geste=28; }); ctl.addEventListener('start',()=>{ geste=true; vol=null; tourner(false); if(choix){ choix=''; for(const b of $('lieux').children) b.setAttribute('aria-pressed',false); } });
   terrain(grand); terrainCamp(ci); eau(L); voies(vo); maisons(B,to); batir(); quais(qu); ligne(Q); socle(); foret(ac,aa); marais(hc,ha); etiquettes(N);
   $('lieux').innerHTML=Object.entries(VUES).map(([k,v])=>`<button data-k="${k}" aria-pressed="false">${v[0]}</button>`).join('');
   $('lieux').onclick=e=>{ const b=e.target.closest('button'); if(b){ aller(b.dataset.k); b.scrollIntoView({behavior:CALME?'auto':'smooth',inline:'center',block:'nearest'}); } };
+  $('pos').onclick=()=>{ if(gps===null) demarrerGPS(); else if(moi&&!suivi) rejoindre(); else arreterGPS(); };
   $('saison').onclick=e=>{ const b=e.target.closest('button'); if(b) setSaison(b.dataset.s); };
   $('heure').oninput=e=>setHeure(+e.target.value); $('relief').oninput=e=>setEx(+e.target.value);
   $('c-foret').onchange=e=>{ U.uFor.value=+e.target.checked; ombresCamp(); sale=true; }; $('c-noms').onchange=e=>{ voir=e.target.checked; sale=true; }; $('c-courbes').onchange=e=>{ U.uCb.value=+e.target.checked; sale=true; };
@@ -587,7 +663,7 @@ async function depart(){
     d.className='alt'; const o=document.createElement('span'); o.append(`${a.toFixed(0)} m`+(c>2.6?`, arbres de ${c.toFixed(0)} m`:'')); const l=document.createElement('small'); l.style.cssText='display:block;font-weight:500;font-size:13px'; l.textContent=`${f(s(R.lat))}° N  ${f(s(R.lon))}° O`; if(c>2.6){ const w=essence(x,y), t=w.reduce((a,b)=>a+b,0), n=w.map((v,i)=>[v,i]).sort((a,b)=>b[0]-a[0]).filter(v=>v[0]>.22*t).slice(0,2).map(v=>NOMS_E[v[1]]); if(n.length){ const z=document.createElement('small'); z.style.cssText='display:block;font-weight:500;font-size:14px'; z.textContent=n.join(', '); o.append(z); } } o.append(l); d.append(o); $('noms').append(d); alt={k:'alt',p:0,x,y,h:a,d,w:d.offsetWidth,ht:d.offsetHeight}; });
   cv.addEventListener('keydown',e=>{ const k={ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,4],ArrowDown:[0,-4]}[e.key], z={'+':.85,'=':.85,'-':1.18}[e.key]; if(!k&&!z) return; e.preventDefault(); const a=etat(); vol=null; tourner(false); poser({t:a.t,az:a.az+(k?k[0]:0),el:clamp(a.el+(k?k[1]:0),3,87),D:clamp(a.D*(z||1),3.5,800)}); sale=true; });
   addEventListener('resize',taille); lumiere(); taille(); aller('tout',true); requestAnimationFrame(boucle); $('att').style.opacity=0; setTimeout(()=>$('att').remove(),600);
-  Object.assign(M3,{aller,etat,poser,setEx,setHeure,setSaison,U,rendu,ensemble,tuiles,ombres,pret:1,set budget(v){budget=v;sale=true},get budget(){return budget}});
+  Object.assign(M3,{mtm,moi:()=>moi&&{...moi,suivi,cap,coursGPS},aller,etat,poser,setEx,setHeure,setSaison,U,rendu,ensemble,tuiles,ombres,pret:1,set budget(v){budget=v;sale=true},get budget(){return budget}});
 }
 depart().catch(e=>{ console.error(e); $('attx').textContent=/WebGL/i.test(e)?'Cet appareil ne peut pas afficher la 3D. Essaie avec un autre navigateur.':'Le chargement a échoué. Recharge la page.'; $('barre').parentNode.remove(); });
 }
