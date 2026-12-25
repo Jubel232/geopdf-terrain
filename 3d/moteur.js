@@ -1,6 +1,6 @@
 'use strict';
 {
-const V3='531cebe05d';
+const V3='6f15aff5ff';
 const RAD=Math.PI/180;
 function repere(lat0, lon0) {
   const a = 6378137, e = 0.0066943800229, ep = e / (1 - e);
@@ -321,7 +321,7 @@ function placer(){
   const w=innerWidth,h=innerHeight,occ=[],liste=alt?[alt,...noms]:noms, bas=$('bas').offsetTop+20, f=h/2/Math.tan(cam.fov*DEG/2); { const b=placerMoi(w,h); if(b) occ.push(b); }
   for(const n of liste){ const x=X(n.x),z=Z(n.y),y=Y(n.h)+(n.k=='alt'?0:n.k=='camp'?.05:n.k=='lac'?.08:.32); pv.set(x,y,z); const dist=pv.distanceTo(cam.position), km=f*10/dist; if(n.k=='camp'&&dist<2.6){ n.d.classList.toggle('on',n.on=false); continue; } pv.project(cam);
     const px=(pv.x+1)/2*w, py=(1-pv.y)/2*h, x0=px-n.w/2, y0=n.k=='camp'?py-n.ht:n.k=='alt'?py-n.ht+9:n.k=='som'?py-8:py-n.ht/2, fixe=n.k=='camp'||n.k=='alt';
-    let ok=(voir||fixe)&&pv.z<1&&km>SEUIL[n.p]*KS&&px>-20&&px<w+20&&py>0&&y0+n.ht<bas;
+    let ok=(voir||fixe)&&pv.z<1&&km>SEUIL[n.p]*(n.k=='route'?.95:KS)&&px>-20&&px<w+20&&py>0&&y0+n.ht<bas;
     if(ok&&n.k!='alt'){ if(x0<2||x0+n.w>w-2||y0<4||(y0<136&&x0<250)||(y0<COIN.b&&x0+n.w>COIN.g)) ok=false; else if(!fixe) ok=!occ.some(o=>x0<o[2]&&x0+n.w>o[0]&&y0<o[3]&&y0+n.ht>o[1]); }
     if(ok&&n.k!='camp') ok=!cache(x,y+.03,z); if(ok) occ.push([x0-5,y0-3,x0+n.w+5,y0+n.ht+3]);
     if(n.on!==ok){ n.on=ok; n.d.classList.toggle('on',ok); } if(ok||n.vu) n.d.style.transform=`translate(${x0.toFixed(1)}px,${y0.toFixed(1)}px)`; n.vu=ok; }
