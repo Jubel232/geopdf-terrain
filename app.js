@@ -4,7 +4,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdf.worker.min.mjs';
 const PDF_OPTS = { cMapUrl: './lib/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/standard_fonts/' };
 const { PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFBool } = window.PDFLib;
 
-const APP_VERSION = '4.8';
+const APP_VERSION = '4.9';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -103,6 +103,7 @@ const IC = {
   eye: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
   style: '<path d="M14.5 4.5l5 5-8.5 8.5-5-5z"/><path d="M6 13l-2 7 7-2"/>',
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  cube: '<path d="M12 3.2l7.8 4.4v8.8L12 20.8l-7.8-4.4V7.600z"/><path d="M4.400 7.700L12 12l7.600-4.300M12 12v8.600"/>',
   map: '<path d="M3.5 6.5l5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.8 3.2 2.8 13.8 0 17M12 3.5c-2.8 3.2-2.8 13.8 0 17"/>',
   mapdl: '<path d="M3.5 6.5l5.5-2 6 2 5.5-2v7"/><path d="M3.5 6.5v13l5.5-2 4 1.3"/><path d="M9 4.5v13M15 6.5v4"/><path d="M18 13.5v7M15.3 17.8l2.7 2.7 2.7-2.7"/>',
@@ -769,17 +770,18 @@ async function renderList() {
       try { const g = buildGeo(m.geo); const p = g.wgsToPage(lastFix.lon, lastFix.lat); if (g.neat.length >= 3 && pointInPoly(p, g.neat)) here = '<span class="badge here">Vous êtes ici</span>'; } catch {}
     }
     el.innerHTML = `<img alt="" src="${m.thumb || ''}"><div class="meta"><div class="name"></div>
-      <div class="sub">${(m.size / 1048576).toFixed(1).replace('.', ',')} Mo · ${new Date(m.added).toLocaleDateString('fr-CA')}${m.vec ? ' · carte vectorielle (carte de base)' : m.kind === 'tiles' ? ` · carte perso, zoom ${m.zmin}–${m.zmax}` : ''}</div>
-      ${m.geo ? `<span class="badge ok">Géoréférencée</span>` : '<span class="badge no">Non géoréférencée</span>'}${here}</div>
+      <div class="sub">${(m.size / 1048576).toFixed(1).replace('.', ',')} Mo · ${new Date(m.added).toLocaleDateString('fr-CA')}${m.kind === '3d' ? '' : m.vec ? ' · carte vectorielle (carte de base)' : m.kind === 'tiles' ? ` · carte perso, zoom ${m.zmin}–${m.zmax}` : ''}</div>
+      ${m.kind === '3d' ? '<span class="badge ok">3D</span>' : m.geo ? `<span class="badge ok">Géoréférencée</span>` : '<span class="badge no">Non géoréférencée</span>'}${here}</div>
       <button class="ib ren" aria-label="Renommer">${icon('edit')}</button><button class="ib shr" aria-label="Partager">${icon('share')}</button><button class="ib del" aria-label="Supprimer">${icon('trash')}</button>`;
     el.querySelector('.name').textContent = m.name;
-    el.addEventListener('click', (e) => { if (!e.target.closest('.ib')) (m.kind === 'tiles' ? openTileMap(m) : openMap(m.id)); });
+    el.addEventListener('click', (e) => { if (!e.target.closest('.ib')) (m.kind === '3d' ? open3d(m) : m.kind === 'tiles' ? openTileMap(m) : openMap(m.id)); });
+    if (m.kind === '3d') el.querySelector('.shr').remove();
     el.querySelector('.ren').addEventListener('click', async () => {
       const r = await form({ title: 'Renommer la carte', fields: [{ id: 'name', label: 'Nom', value: m.name }] });
       if (!r || !r.values.name.trim()) return;
       m.name = r.values.name.trim(); await dbPut('maps', m); if (m.kind === 'tiles') registerCustomSource(m); renderList();
     });
-    el.querySelector('.shr').addEventListener('click', async () => { if (m.kind === 'tiles') return exportTileMapPdf(m); const f = await dbGet('files', m.id); shareBlob(m.name.replace(/[^\p{L}\p{N} ._-]/gu, '_') + '.pdf', new Blob([f.data], { type: 'application/pdf' })); });
+    el.querySelector('.shr')?.addEventListener('click', async () => { if (m.kind === 'tiles') return exportTileMapPdf(m); const f = await dbGet('files', m.id); shareBlob(m.name.replace(/[^\p{L}\p{N} ._-]/gu, '_') + '.pdf', new Blob([f.data], { type: 'application/pdf' })); });
     el.querySelector('.del').addEventListener('click', async () => {
       if (!(await confirmBox(`Supprimer « ${m.name} » ?`))) return;
       await dbDel('maps', m.id); await dbDel('files', m.id); if (m.kind === 'tiles') { await dbDelPrefix('tiles', 'cm_' + m.id + ':'); const i = vpStores.findIndex(st => st.p === 'cm_' + m.id); if (i >= 0) vpStores.splice(i, 1); } renderList();
@@ -1310,9 +1312,9 @@ function editCoordsWithCross() { const [cx, cy] = centerPt(); const c = s2w(cx, 
 function updateEditStats() {
   if (!edit) return;
   const n = edit.coords.length, live = editCoordsWithCross();
-  const label = { line: 'Ligne', polygon: 'Polygone', measure: 'Mesure', mapzone: 'Zone de la carte', dlzone: 'Zone à télécharger' }[edit.mode];
+  const label = { line: 'Ligne', polygon: 'Polygone', measure: 'Mesure', mapzone: 'Zone de la carte', dlzone: 'Zone à télécharger', zone3d: 'Zone de la carte 3D' }[edit.mode];
   let t = `<b>${label}</b> · ${n} sommet${n > 1 ? 's' : ''}`;
-  if (edit.mode === 'polygon' || edit.mode === 'mapzone' || edit.mode === 'dlzone') {
+  if (['polygon', 'mapzone', 'dlzone', 'zone3d'].includes(edit.mode)) {
     if (live.length >= 3) t += ` · aire ${fmtArea(polyArea(live))} · périm. ${fmtDist(lineLen([...live, live[0]]))}`;
   } else {
     t += ` · ${fmtDist(lineLen(live))}`;
@@ -1333,6 +1335,10 @@ $('eDone').onclick = async () => {
   if (edit.mode === 'mapzone') {
     if (edit.coords.length < 3) return toast('Il faut au moins 3 sommets');
     const poly = edit.coords.map(c => [c[0], c[1]]); cancelEdit(); createMapDialog({ poly }); return;
+  }
+  if (edit.mode === 'zone3d') {
+    if (edit.coords.length < 3) return toast('Il faut au moins 3 sommets');
+    const poly = edit.coords.map(c => [c[0], c[1]]); cancelEdit(); create3dDialog({ poly }); return;
   }
   const geom = edit.mode === 'polygon' ? 'polygon' : 'line';
   const min = geom === 'polygon' ? 3 : 2;
@@ -1497,7 +1503,7 @@ function draw() {
   if (edit) {
     const live = editCoordsWithCross().map(p => w2s(p[0], p[1]));
     ctx.beginPath(); live.forEach((s, i) => (i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1])));
-    if ((edit.mode === 'polygon' || edit.mode === 'mapzone' || edit.mode === 'dlzone') && live.length >= 3) { ctx.closePath(); ctx.fillStyle = 'rgba(255,196,0,.2)'; ctx.fill(); }
+    if (['polygon', 'mapzone', 'dlzone', 'zone3d'].includes(edit.mode) && live.length >= 3) { ctx.closePath(); ctx.fillStyle = 'rgba(255,196,0,.2)'; ctx.fill(); }
     ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.stroke();
     ctx.lineWidth = 3; ctx.strokeStyle = '#ffc400'; ctx.setLineDash([8, 6]); ctx.stroke(); ctx.setLineDash([]);
     for (const s of live.slice(0, -1)) { ctx.beginPath(); ctx.arc(s[0], s[1], 5, 0, 7); ctx.fillStyle = '#ffc400'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke(); }
@@ -3672,6 +3678,12 @@ async function fillMaps() {
     }
     s1.appendChild(ls);
   }
+  // cartes 3D
+  const s3 = sec('cube', 'Créer une carte 3D', 'Relief et arbres au LiDAR, lacs, chemins, saisons et ta position. Gardée sur le téléphone, utilisable hors ligne.');
+  acts(s3, [['frame', 'Zone affichée', () => { close(); create3dDialog({ bounds: viewBounds() }); }, true],
+    ['polygon', 'Tracer une zone', () => { close(); startEdit('zone3d'); toast('Place les sommets de la zone avec la croix, puis valide'); }],
+    ...(settings.lastPoly ? [['polygon', 'Dernière zone', () => { close(); create3dDialog({ poly: settings.lastPoly }); }]] : [])]);
+  await fill3d(s3, close);
   // zones hors ligne
   const s2 = sec('download', 'Zones hors ligne', 'Les fonds et couches de la zone sont gardés sur le téléphone pour fonctionner sans réseau.');
   acts(s2, [['frame', 'Zone affichée', () => { close(); downloadDialog(); }, true],
@@ -4443,6 +4455,61 @@ async function exportTileMapPdf0(m) {
     if (await pg.finish(files.length > 1 ? `${files.length} PDF prêts` : 'PDF prêt', `${fmtMo(tot)}${files.length > 1 ? ' au total' : ''}`, files.length > 1 ? 'Partager tout' : 'Partager')) shareFiles(files);
   } catch (e) { pg.done(); if (e.name === 'AbortError') toast('Export annulé'); else { console.error(e); toast('Export impossible : ' + e.message, 5000); } }
 }
+
+// ============================================================ Cartes 3D : maquette d'une zone (LiDAR, forêt, eau, chemins), gardée sur le téléphone
+const V3D = '016da8b28c'; // empreinte du dossier 3d/, mise à jour par maj3d.py
+const F3D = ['index.html', 'three.min.js', 'OrbitControls.js', 'moteur.js', 'arbres.jpg', 'arbresa.jpg', 'detail.jpg', 'vagues.png', 'herbes.jpg', 'herbesa.jpg'], P3D = ['cg600', 'eb500', 'eb600', 'eb600i'].map((f) => `polices/${f}.woff2`);
+let fab3dP = null; const fab3d = () => fab3dP || (fab3dP = import(`./3d/fabrique.js?v=${V3D}`).catch((e) => { fab3dP = null; throw e; }));
+const url3d = (f) => new URL(`3d/${f}${f.startsWith('polices/') ? '' : '?v=' + V3D}`, location.href).href;
+// Le moteur et les textures (5 Mo) sont gardés à part : ils restent disponibles hors ligne après une mise à jour de l'app
+async function garder3d(suivi) {
+  if (!('caches' in window)) return; const c = await caches.open('geopdf-3d'), L = [...F3D, ...P3D].map(url3d); let n = 0;
+  await Promise.all(L.map(async (u) => { if (!(await c.match(u))) { const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) throw new Error('HTTP ' + r.status); await c.put(u, r); } suivi?.(++n / L.length); }));
+  for (const k of await c.keys()) if (!L.includes(k.url)) c.delete(k);
+}
+const km1 = (v) => (v / 1000).toFixed(1).replace('.', ',');
+async function create3dDialog({ bounds, poly }) {
+  if (frame?.type !== 'base') return toast('Ouvre la Carte de base pour créer une carte 3D');
+  if (!navigator.onLine) return toast('Il faut internet pour créer une carte 3D ; elle fonctionne ensuite hors ligne', 4500);
+  const B = poly ? { w: Math.min(...poly.map((p) => p[0])), e: Math.max(...poly.map((p) => p[0])), s: Math.min(...poly.map((p) => p[1])), n: Math.max(...poly.map((p) => p[1])) } : bounds;
+  if (poly) { settings.lastPoly = poly; saveSettings(); }
+  let fab; try { fab = await fab3d(); } catch { return toast('Impossible de charger le module 3D. Vérifie la connexion.', 4500); }
+  const Z = fab.cadrer(B), mo = (p) => Math.max(5, Math.round((Z.mo.lidar + Z.mo.autres + (p ? Z.mo.photo : 0)) / 5) * 5);
+  const txt = `<p class="hint">${poly ? 'Le rectangle autour de ta zone' : 'La zone affichée'} : <b>${km1(Z.gw)} × ${km1(Z.gh)} km</b>${Z.reduite ? ` (réduite autour du centre, le maximum est d'environ 15 km de côté ou 125 km²)` : ''}. Relief et arbres mesurés au LiDAR, lacs, chemins et bâtiments, avec les saisons, l'heure et ta position en suivi.</p><p class="hint" id="t3d"></p>`;
+  const r = await form({ title: 'Créer une carte 3D', html: txt, onChange: (v, b) => { const e = b.querySelector('#t3d'); if (e) e.textContent = `Téléchargement d'environ ${mo(v.photo)} Mo, une à trois minutes selon le réseau. La carte reste ensuite sur le téléphone, même hors ligne.`; }, fields: [
+    { id: 'name', label: 'Nom', value: 'Carte 3D ' + new Date().toLocaleDateString('fr-CA') }, { id: 'photo', label: 'Photo aérienne détaillée au sol (Québec)', type: 'check', value: true }], buttons: [{ label: 'Créer', value: 'ok', cls: 'pri', icon: 'check' }] });
+  if (!r) return;
+  const nom = r.values.name.trim() || 'Carte 3D', ac = new AbortController(), pr = progress('Création de la carte 3D', nom, 'cube'); pr.onCancel = () => ac.abort(); let eveil = null; try { eveil = await navigator.wakeLock?.request('screen'); } catch {}
+  try {
+    const moteur = garder3d().catch((e) => console.warn('moteur 3D', e)), o = await fab.fabriquer({ bounds: B, nom, photo: r.values.photo, signal: ac.signal, proj4: window.proj4, avance: (f, t) => pr.set(f * 0.97, t) }); pr.set(0.98, 'Enregistrement…'); await moteur;
+    const id = uid(); await dbPut('files', { id, c3: o.paquet }); await dbPut('maps', { id, name: nom, kind: '3d', added: Date.now(), size: o.taille, thumb: o.vignette, B: o.bounds }); try { eveil?.release(); } catch {} eveil = null; navigator.storage?.persist?.().catch(() => {});
+    if (!$('mapsSheet').classList.contains('hidden')) fillMaps();
+    if (await pr.finish('Carte 3D prête', `${fmtMo(o.taille)} sur le téléphone, utilisable hors ligne`, 'Ouvrir', 'cube')) open3d({ id });
+  } catch (e) { pr.done(); if (e.name === 'AbortError') toast('Création annulée'); else { console.error(e); toast(/quota/i.test(e.name + e.message) ? 'Pas assez de place sur le téléphone pour garder la carte' : 'Création impossible : ' + e.message, 6000); } }
+  finally { try { eveil?.release(); } catch {} }
+}
+function open3d(m) {
+  if ($('vue3d')) return; for (const [k, e] of tcache) if (e.st !== 'load') { try { e.img?.close?.(); } catch {} tcache.delete(k); } // rend la mémoire des tuiles à la 3D
+  const f = document.createElement('iframe'); f.id = 'vue3d'; f.title = 'Carte 3D'; f.allow = 'geolocation; accelerometer; gyroscope; magnetometer; screen-wake-lock; fullscreen'; f.src = `3d/index.html?v=${V3D}#${encodeURIComponent(m.id)}`; document.body.append(f); history.pushState({ v3d: 1 }, '');
+}
+function close3d() { const f = $('vue3d'); if (!f) return; f.remove(); requestDraw(); }
+addEventListener('popstate', close3d);
+addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.groma3d === 'fermer' && $('vue3d')) { if (history.state?.v3d) history.back(); else close3d(); } });
+async function delete3d(m) { await dbDel('maps', m.id); await dbDel('files', m.id); }
+// Liste des cartes 3D dans la fiche Cartes
+async function fill3d(box, close) {
+  const maps = (await dbAll('maps')).filter((m) => m.kind === '3d').sort((a, b) => b.added - a.added); if (!maps.length) return;
+  const ls = document.createElement('div'); ls.className = 'mlist';
+  for (const m of maps) {
+    const d = document.createElement('div'); d.className = 'mrow'; d.innerHTML = `<div class="mth"></div><div class="t"><span></span><small>${fmtMo(m.size || 0)} · ${new Date(m.added).toLocaleDateString('fr-CA')}</small></div><button class="o">Ouvrir</button><button class="ib x" aria-label="Supprimer">${icon('trash')}</button>`;
+    d.querySelector('span').textContent = m.name; if (m.thumb) d.querySelector('.mth').style.backgroundImage = `url(${m.thumb})`;
+    d.querySelector('.o').onclick = () => { close(); open3d(m); }; d.querySelector('.x').onclick = async () => { if (!(await confirmBox(`Supprimer la carte 3D « ${m.name} » ?`))) return; await delete3d(m); fillMaps(); };
+    ls.appendChild(d);
+  }
+  box.appendChild(ls);
+}
+// Après une mise à jour : le moteur gardé hors ligne est rafraîchi en arrière-plan, seulement si une carte 3D existe
+setTimeout(async () => { try { if (navigator.onLine && (await dbAll('maps')).some((m) => m.kind === '3d')) await garder3d(); } catch {} }, 6000);
 
 // ============================================================ Catalogue de cartes à télécharger
 // Feuillet SNRC 1:50 000 (au sud de 68° N)

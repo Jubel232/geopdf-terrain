@@ -1,6 +1,6 @@
 // Service worker : met toute l'app en cache pour un usage hors réseau
-// APP_VERSION 4.8
-const VERSION = 'geopdf-1e27ce2d84';
+// APP_VERSION 4.9
+const VERSION = 'geopdf-8410c1c1b2';
 const ASSETS = [
   './',
   './app.js',
@@ -211,13 +211,21 @@ self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== 'geopdf-data').map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== 'geopdf-data' && k !== 'geopdf-3d').map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   if (new URL(req.url).pathname.includes('/lac-perreault/')) return; // page 3D indépendante de l'app
   if (new URL(req.url).pathname.endsWith('/sw.js')) return; // vérification de version : toujours le réseau
+  if (new URL(req.url).pathname.includes('/3d/')) { // cartes 3D : moteur et textures gardés à part, adresse exacte (la version est dans l'adresse)
+    e.respondWith((async () => {
+      const c = await caches.open('geopdf-3d'), hit = await c.match(req); if (hit) return hit;
+      try { const res = await fetch(req); if (res.ok && !req.url.includes('fabrique')) c.put(req, res.clone()); return res; }
+      catch (err) { const old = await c.match(req, { ignoreSearch: true }); if (old) return old; throw err; }
+    })());
+    return;
+  }
   if (new URL(req.url).pathname.includes('/data/')) { // données : réseau d'abord, cache ensuite (hors ligne)
     e.respondWith((async () => {
       const c = await caches.open('geopdf-data');
