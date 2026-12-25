@@ -4457,7 +4457,7 @@ async function exportTileMapPdf0(m) {
 }
 
 // ============================================================ Cartes 3D : maquette d'une zone (LiDAR, forêt, eau, chemins), gardée sur le téléphone
-const V3D = '016da8b28c'; // empreinte du dossier 3d/, mise à jour par maj3d.py
+const V3D = 'cce22f92ed'; // empreinte du dossier 3d/, mise à jour par maj3d.py
 const F3D = ['index.html', 'three.min.js', 'OrbitControls.js', 'moteur.js', 'arbres.jpg', 'arbresa.jpg', 'detail.jpg', 'vagues.png', 'herbes.jpg', 'herbesa.jpg'], P3D = ['cg600', 'eb500', 'eb600', 'eb600i'].map((f) => `polices/${f}.woff2`);
 let fab3dP = null; const fab3d = () => fab3dP || (fab3dP = import(`./3d/fabrique.js?v=${V3D}`).catch((e) => { fab3dP = null; throw e; }));
 const url3d = (f) => new URL(`3d/${f}${f.startsWith('polices/') ? '' : '?v=' + V3D}`, location.href).href;
@@ -4476,7 +4476,7 @@ async function create3dDialog({ bounds, poly }) {
   let fab; try { fab = await fab3d(); } catch { return toast('Impossible de charger le module 3D. Vérifie la connexion.', 4500); }
   const Z = fab.cadrer(B), mo = (p) => Math.max(5, Math.round((Z.mo.lidar + Z.mo.autres + (p ? Z.mo.photo : 0)) / 5) * 5);
   const txt = `<p class="hint">${poly ? 'Le rectangle autour de ta zone' : 'La zone affichée'} : <b>${km1(Z.gw)} × ${km1(Z.gh)} km</b>${Z.reduite ? ` (réduite autour du centre, le maximum est d'environ 15 km de côté ou 125 km²)` : ''}. Relief et arbres mesurés au LiDAR, lacs, chemins et bâtiments, avec les saisons, l'heure et ta position en suivi.</p><p class="hint" id="t3d"></p>`;
-  const r = await form({ title: 'Créer une carte 3D', html: txt, onChange: (v, b) => { const e = b.querySelector('#t3d'); if (e) e.textContent = `Téléchargement d'environ ${mo(v.photo)} Mo, une à trois minutes selon le réseau. La carte reste ensuite sur le téléphone, même hors ligne.`; }, fields: [
+  const r = await form({ title: 'Créer une carte 3D', html: txt, onChange: (v, b) => { const e = b.querySelector('#t3d'); if (e) e.textContent = `Téléchargement d'environ ${mo(v.photo)} Mo, une à trois minutes selon le réseau. Garde Groma ouvert pendant la création ; ensuite la carte fonctionne même hors ligne.`; }, fields: [
     { id: 'name', label: 'Nom', value: 'Carte 3D ' + new Date().toLocaleDateString('fr-CA') }, { id: 'photo', label: 'Photo aérienne détaillée au sol (Québec)', type: 'check', value: true }], buttons: [{ label: 'Créer', value: 'ok', cls: 'pri', icon: 'check' }] });
   if (!r) return;
   const nom = r.values.name.trim() || 'Carte 3D', ac = new AbortController(), pr = progress('Création de la carte 3D', nom, 'cube'); pr.onCancel = () => ac.abort(); let eveil = null; try { eveil = await navigator.wakeLock?.request('screen'); } catch {}

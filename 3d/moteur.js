@@ -1,6 +1,6 @@
 'use strict';
 {
-const V3='f010fe3f86';
+const V3='cce22f92ed';
 const RAD=Math.PI/180;
 function repere(lat0, lon0) {
   const a = 6378137, e = 0.0066943800229, ep = e / (1 - e);
@@ -282,10 +282,10 @@ function maisons(B,T){ // empreintes officielles, couleur de toit prise sur l'or
   const k=document.createElement('canvas'); k.width=k.height=64; const g=k.getContext('2d'), d=g.createRadialGradient(32,32,1,32,32,32); d.addColorStop(0,'#fff3d0'); d.addColorStop(.18,'#ffcf7acc'); d.addColorStop(1,'#ff9a3000'); g.fillStyle=d; g.fillRect(0,0,64,64);
   const q=new THREE.BufferGeometry(); q.setAttribute('position',new THREE.Float32BufferAttribute(L,3)); lueurs=new THREE.Points(q,new THREE.PointsMaterial({map:new THREE.CanvasTexture(k),size:.62,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0})); lueurs.frustumCulled=false; lueurs.renderOrder=4; terre.add(lueurs);
 }
-let SOUS=''; function socle(){
-  const e=2.4, h=8, w=W2*2+e*2, d=D2*2+e*2, face=(l,grand)=>{ const c=document.createElement('canvas'); c.width=grand?4096:2560; const s=c.width/l; c.height=Math.round(h*s); const g=c.getContext('2d'), u=c.height;
+let SOUS='', KB=1; function socle(){
+  KB=clamp(Math.min(W2,D2)/26,.2,1); const e=2.4*KB, h=8*KB, w=W2*2+e*2, d=D2*2+e*2, face=(l,grand)=>{ const c=document.createElement('canvas'); c.width=grand?4096:2560; const s=c.width/l; c.height=Math.round(h*s); const g=c.getContext('2d'), u=c.height;
       g.fillStyle='#efe5cd'; g.fillRect(0,0,c.width,u); g.fillStyle='#22343b'; g.textAlign='center'; g.font=`600 ${u*.50}px "Cormorant Garamond",Georgia,serif`; if('letterSpacing' in g) g.letterSpacing=u*.09+'px'; { let k=.50; const t=PQ.titre.toUpperCase(); while(k>.16&&g.measureText(t).width>c.width*.9){ k*=.93; g.font=`600 ${u*k}px "Cormorant Garamond",Georgia,serif`; } g.fillText(t,c.width/2,u*.60); }
-      g.fillStyle='#8c1f19'; if('letterSpacing' in g) g.letterSpacing=u*.03+'px'; g.font=`600 ${u*.17}px "EB Garamond",Georgia,serif`; g.fillText(SOUS,c.width/2,u*.85);
+      g.fillStyle='#8c1f19'; if('letterSpacing' in g) g.letterSpacing=u*.03+'px'; g.font=`600 ${u*.17}px "EB Garamond",Georgia,serif`; { let k=.17; while(k>.05&&g.measureText(SOUS).width>c.width*.9){ k*=.93; g.font=`600 ${u*k}px "EB Garamond",Georgia,serif`; } g.fillText(SOUS,c.width/2,u*.85); }
       const t=new THREE.CanvasTexture(c); t.encoding=THREE.sRGBEncoding; t.anisotropy=8; return new THREE.MeshLambertMaterial({map:t}); }, uni=c=>new THREE.MeshLambertMaterial({color:srgb(c)});
   const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),[face(d),face(d),uni('#e3d9bf'),uni('#8f8873'),face(w,1),face(w,1)]); m.position.y=-h/2-.02; scene.add(m);
   scene.add(new THREE.Mesh(new THREE.SphereGeometry(900,40,24),mat({side:THREE.BackSide,depthWrite:false,depthTest:false,vertexShader:'varying vec3 d;void main(){d=position;vec4 p=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);gl_Position=p.xyww;}',
@@ -347,7 +347,7 @@ let vol=null;
 function cadre(){ const w=innerWidth,h=innerHeight, hb=innerHeight-$('bas').offsetTop-10, ht=w<700?96:30; cam.aspect=w/h; cam.setViewOffset(w,h,0,(hb-ht)/2,w,h); cam.updateProjectionMatrix(); return (h-hb-ht)/h; }
 function ensemble(){
   const large=innerWidth/innerHeight>1.05, az=(large?D2>W2*1.25:W2>D2*1.25)?-79:-20, el=large?36:54, lib=cadre(), d=dir(az,el), t=v3(0,-1.5,0), k=Math.tan(cam.fov*DEG/2), up=v3(0,1,0), r=v3().crossVectors(up,d).normalize(), u=v3().crossVectors(d,r); let D=0;
-  for(const x of [-1,1]) for(const z of [-1,1]) for(const y of [-8,TOP*ex*.8]){ const q=v3(x*(W2+2.4),y,z*(D2+2.4)).sub(t), p=q.dot(d); D=Math.max(D,p+Math.abs(q.dot(r))/(k*cam.aspect*(large?.95:.99)),p+Math.abs(q.dot(u))/(k*lib*.97)); }
+  for(const x of [-1,1]) for(const z of [-1,1]) for(const y of [-8*KB,TOP*ex*.8]){ const q=v3(x*(W2+2.4*KB),y,z*(D2+2.4*KB)).sub(t), p=q.dot(d); D=Math.max(D,p+Math.abs(q.dot(r))/(k*cam.aspect*(large?.95:.99)),p+Math.abs(q.dot(u))/(k*lib*.97)); }
   return {t,az,el,D}; }
 let VUES={tout:['Vue d’ensemble']};
 function viser(p){ pause(); const a=etat(), D=clamp(Math.min(a.D*.4,24),.7,24); choix=''; for(const b of $('lieux').children) b.setAttribute('aria-pressed',false); tourner(false); const c={t:p.clone(),az:a.az,el:clamp(a.el,14,62),D:Math.min(D,a.D)}; if(CALME){ poser(c); vol=null; } else vol={a,b:c,s:performance.now(),ms:1150}; sale=true; }
